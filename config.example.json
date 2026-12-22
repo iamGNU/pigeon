@@ -1,9 +1,14 @@
 {
-  "appName": "LocalShare",
+  "appName": "Pigeon",
   "port": 8080,
-  "localName": "localshare",
+  "localName": "pigeon",
+  "previousNames": [
+    "localshare"
+  ],
   "dataDir": "data",
   "maxFileSizeMB": 2048,
   "minFreeDiskMB": 1024,
-  "maxFilesPerShare": 1000
+  "maxFilesPerShare": 1000,
+  "currency": "₹",
+  "desktopRepo": "iamGNU/pigeon"
 }

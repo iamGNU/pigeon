@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { state, emit } from './state.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
+import { isPhone, inDesktopApp, desktopVersion } from './apps.js';
 
 /**
  * Opens a modal dialog and returns { dialog, close }. Esc and a click outside close it.
@@ -35,7 +36,7 @@ export function openDialog({ title, body, footer, className = '', onClose }) {
 export const dialogOpen = () => Boolean(document.querySelector('dialog[open]'));
 
 /** A dialog with a form. `onSubmit` may throw; its message is shown above the buttons. */
-function formDialog({ title, intro, fields, submitLabel, onSubmit }) {
+export function formDialog({ title, intro, fields, submitLabel, onSubmit }) {
   const error = h('div.form-error', { hidden: true, role: 'alert' });
   const submit = h('button.btn.primary', { type: 'submit' }, submitLabel);
   const form = h(
@@ -117,7 +118,7 @@ export function renameDialog() {
   });
 }
 
-/** A room name to start from, such as "Akash's room", that no visible room has yet. */
+/** A room name to start from, such as "Asha's room", that no visible room has yet. */
 function suggestRoomName() {
   const taken = new Set([...state.rooms.values()].map((room) => room.name.trim().toLowerCase()));
   const base = `${state.me.name}'s room`;
@@ -169,7 +170,7 @@ export function newRoomDialog() {
 }
 
 /** The address a phone should open: this page's own, unless this is the host machine itself. */
-function shareAddress() {
+export function shareAddress() {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if (!local) return location.origin;
   return state.app.lanUrls[0] ?? null;
@@ -283,11 +284,53 @@ export function settingsDialog() {
     fields.push(h('div.field', h('span', 'When this tab is in the background'), button));
   }
 
+  // The order tracker: approvers and admins sign in; anyone can link their devices.
+  const go = (event) => () => {
+    handle.close();
+    emit(event);
+  };
+  fields.push(
+    h(
+      'div.field',
+      h('span', 'Orders'),
+      h(
+        'div.menu-list',
+        state.staff
+          ? [
+              h('div.muted', `Signed in as ${state.staff.name} (${[state.staff.approver && 'approver', state.staff.admin && 'admin'].filter(Boolean).join(' and ')})`),
+              h('button.btn', { type: 'button', onclick: go('staff-pin') }, 'Change my PIN'),
+              h('button.btn', { type: 'button', onclick: go('staff-signout') }, 'Sign out as approver or admin'),
+            ]
+          : h('button.btn', { type: 'button', onclick: go('staff-signin') }, 'Sign in as approver or admin'),
+        h('button.btn', { type: 'button', onclick: go('link-devices') }, 'My devices: link a phone or computer'),
+        h('button.btn', { type: 'button', onclick: go('link-enter') }, 'Link to my other device (enter a code)'),
+      ),
+    ),
+  );
+
+  // Pigeon as an app: on the computer, or on the phone's home screen.
+  const phone = isPhone();
+  fields.push(
+    h(
+      'div.field',
+      h('span', phone ? 'On this phone' : 'Desktop app'),
+      inDesktopApp()
+        ? h('div.muted', `You are using the desktop app${desktopVersion() ? `, version ${desktopVersion()}` : ''}. Its address and start-on-login are in its tray icon’s menu.`)
+        : phone
+          ? h('div.menu-list', h('button.btn', { type: 'button', onclick: go('home-screen') }, 'Add Pigeon to the home screen'))
+          : h(
+              'div.menu-list',
+              h('button.btn', { type: 'button', onclick: go('desktop-app') }, 'Get the desktop app'),
+              h('div.muted', 'Notifications on your computer, even with the window closed.'),
+            ),
+    ),
+  );
+
   fields.push(
     h(
       'div.about',
       `${state.app.name} ${state.app.version} · files up to ${formatBytes(state.app.maxFileSize)} each`,
     ),
   );
-  openDialog({ title: 'Settings', body: fields, footer: [] });
+  const handle = openDialog({ title: 'Settings', body: fields, footer: [] });
 }

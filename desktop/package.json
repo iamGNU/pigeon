@@ -1,0 +1,77 @@
+{
+  "name": "pigeon-desktop",
+  "productName": "Pigeon",
+  "version": "1.0.0",
+  "description": "Pigeon on the desktop: notifications, an unread count, a tray icon and start on login",
+  "main": "main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "Pigeon",
+  "homepage": "https://github.com/iamGNU/pigeon",
+  "desktopName": "pigeon.desktop",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.pigeon.desktop",
+    "productName": "Pigeon",
+    "copyright": "Pigeon",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "connect.html",
+      "connect.js",
+      "assets/**"
+    ],
+    "artifactName": "Pigeon-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.business",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "notarize": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "maintainer": "Pigeon",
+      "synopsis": "Files and purchase requests for the office",
+      "syncDesktopName": true,
+      "executableName": "pigeon"
+    }
+  }
+}

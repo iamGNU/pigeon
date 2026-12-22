@@ -1,7 +1,9 @@
 import { $, h, setChildren, avatar, timeAgo, isPhoneKind } from './util.js';
 import { icon } from './icons.js';
 import { state, emit, unreadOf } from './state.js';
+import { ordersBadge } from './orders-data.js';
 import { renameDialog, newRoomDialog, phoneDialog, settingsDialog } from './dialogs.js';
+import { homeScreenTip } from './apps.js';
 
 const RECENT_MS = 30 * 24 * 3600 * 1000; // people unseen for longer are left out of the list
 const FILTER_FROM = 9; // show the search box once the list is this long
@@ -28,6 +30,24 @@ function navItem({ key, lead, label, sub, trailing }) {
     h('span.nav-text', h('div.nav-label', label), sub ? h('div.nav-sub', sub) : null),
     trailing,
     badge(key),
+  );
+}
+
+/** The way into the order tracker, with a count of what is waiting. */
+function ordersItem() {
+  const key = state.current;
+  const active = key === 'orders' || key.startsWith('orders/') || key.startsWith('req:');
+  const count = ordersBadge();
+  return h(
+    `button.nav-item${active ? '.active' : ''}${count ? '.unread' : ''}`,
+    { type: 'button', 'aria-current': active ? 'page' : null, onclick: () => emit('navigate', 'orders') },
+    h('span.nav-icon', icon('box')),
+    h(
+      'span.nav-text',
+      h('div.nav-label', 'Orders'),
+      h('div.nav-sub', state.staff ? `Signed in as ${state.staff.name}` : 'Ask for parts and supplies'),
+    ),
+    count ? h('span.badge', { 'aria-label': `${count} need attention` }, count > 99 ? '99+' : String(count)) : null,
   );
 }
 
@@ -64,7 +84,9 @@ export function renderSidebar() {
 
   setChildren(
     nav,
+    homeScreenTip(renderSidebar),
     navItem({ key: 'office', lead: h('span.nav-icon', icon('board')), label: 'Office board', sub: 'Everyone sees this' }),
+    ordersItem(),
 
     h(
       'div.nav-title',
@@ -104,7 +126,7 @@ export function renderSidebar() {
         ? h('div.nav-empty', 'Nobody matches that name.')
         : h(
             'div.nav-empty',
-            'Nobody else is here yet. Colleagues appear when they open LocalShare.',
+            'Nobody else is here yet. Colleagues appear when they open Pigeon.',
             h('div', h('button.btn.small', { type: 'button', onclick: phoneDialog }, icon('qr'), 'Show the address')),
           ),
   );

@@ -29,18 +29,23 @@ function destination() {
   const info = channelInfo(state.current);
   if (info?.type === 'dm') return `with ${info.title}`;
   if (info?.type === 'room') return `in ${info.title}`;
+  if (info?.type === 'request') return `on request #${info.request.number}`;
   return 'on the Office board';
 }
 
 /** Call when the open channel changes. */
 export function updateComposer() {
   const info = channelInfo(state.current);
+  // Comments on a request are kept with it for good.
+  expiryEl.closest('.expiry').hidden = info?.type === 'request';
   if (isNarrow()) {
-    textEl.placeholder = 'Type a note or paste a link';
+    textEl.placeholder = info?.type === 'request' ? 'Add a comment' : 'Type a note or paste a link';
     return;
   }
   textEl.placeholder =
-    info?.type === 'dm'
+    info?.type === 'request'
+      ? 'Add a comment, or drop a photo, a quote or the bill here.'
+      : info?.type === 'dm'
       ? `Send ${info.title} a note or a link. Drop files anywhere.`
       : `Share a note or a link ${destination()}. Drop files anywhere.`;
 }

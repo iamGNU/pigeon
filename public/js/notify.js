@@ -1,6 +1,10 @@
 import { prefs, plural } from './util.js';
-import { state, on, emit, channelInfo, personName, totalUnread } from './state.js';
+import { state, on, emit, channelInfo, personName, totalUnread, unreadOf } from './state.js';
 import { toast } from './toast.js';
+import { needsMe } from './orders-data.js';
+
+/** Set by the Pigeon desktop app: system notifications and a count on its icon. */
+const desktop = window.pigeonDesktop ?? null;
 
 let audio = null;
 
@@ -36,6 +40,7 @@ function chime() {
 
 let baseIcon = null;
 let lastBadge = -1;
+let lastDesktopBadge = -1;
 
 function drawFavicon(count) {
   const link = document.getElementById('favicon');
@@ -62,6 +67,17 @@ function drawFavicon(count) {
 
 export function updateBadge() {
   const count = totalUnread();
+  if (desktop) {
+    // The app's icon also counts requests waiting for this person (unread comments are counted already).
+    let waiting = 0;
+    for (const request of state.requests.values()) {
+      if (needsMe(request) && !unreadOf(`req:${request.id}`)) waiting++;
+    }
+    if (count + waiting !== lastDesktopBadge) {
+      lastDesktopBadge = count + waiting;
+      desktop.setBadge(lastDesktopBadge);
+    }
+  }
   if (count === lastBadge) return;
   lastBadge = count;
   document.title = count > 0 ? `(${count > 99 ? '99+' : count}) ${state.app.name}` : state.app.name;
@@ -75,8 +91,10 @@ function describe(item) {
   const info = channelInfo(item.channel);
   const what =
     item.files.length === 0 ? 'a note' : item.files.length === 1 ? 'a file' : plural(item.files.length, 'file');
-  const title =
-    info?.type === 'dm'
+  const onRequest = item.channel.startsWith('req:');
+  const title = onRequest
+    ? `${who} commented on ${info ? info.title : 'a request'}`
+    : info?.type === 'dm'
       ? `${who} sent you ${what}`
       : info?.type === 'room'
         ? `${who} shared ${what} in ${info.title}`
@@ -84,7 +102,7 @@ function describe(item) {
   const names = item.files.slice(0, 3).map((f) => f.name).join(', ');
   const more = item.files.length > 3 ? ` and ${item.files.length - 3} more` : '';
   const body = [item.text, names + more].filter(Boolean).join(' · ').slice(0, 200);
-  return { title, body, direct: info?.type === 'dm' };
+  return { title, body, direct: info?.type === 'dm' || onRequest };
 }
 
 /** Tells the person about an item from someone else, unless they are looking right at it. */
@@ -96,19 +114,30 @@ export function notifyItem(item, { watching }) {
     emit('navigate', item.channel);
   };
 
+  alert({ title, body, open, direct, system: true, tag: item.channel });
+}
+
+/** Shows a message, plays the chime and, when the page is hidden, a system notification. */
+function alert({ title, body, open, direct, system, tag }) {
   toast({ title, body, onClick: open, timeout: direct ? 12_000 : 6000 });
 
   const sound = prefs.get('sound', 'direct');
   if (sound === 'all' || (sound === 'direct' && direct)) chime();
 
+  // The desktop app shows it whenever its window is not the one in front.
+  if (system && desktop) {
+    if (document.visibilityState === 'hidden' || !document.hasFocus()) desktop.notify({ title, body, tag });
+    return;
+  }
   if (
+    system &&
     document.visibilityState === 'hidden' &&
     window.isSecureContext &&
     'Notification' in window &&
     Notification.permission === 'granted'
   ) {
     try {
-      const note = new Notification(title, { body, tag: item.channel, icon: '/favicon.svg' });
+      const note = new Notification(title, { body, tag, icon: '/favicon.svg' });
       note.onclick = () => {
         open();
         note.close();
@@ -117,6 +146,28 @@ export function notifyItem(item, { watching }) {
       /* some phones only allow notifications from installed apps */
     }
   }
+}
+
+/**
+ * Tells the person about a step someone else took on a request they can see.
+ * Steps that need them, or that concern their own request, also ring.
+ */
+export function notifyRequest(before, request, { watching }) {
+  const last = request.last;
+  if (!last || last.mine || last.seq === before?.last?.seq || watching) return;
+  const direct = needsMe(request) || request.roles.owner;
+  const body = [`By ${last.by}`, last.note].filter(Boolean).join(': ').slice(0, 200);
+  alert({
+    title: last.text,
+    body,
+    direct,
+    system: direct,
+    tag: `req:${request.id}`,
+    open: () => {
+      window.focus();
+      emit('navigate', `req:${request.id}`);
+    },
+  });
 }
 
 export function initNotify() {
@@ -130,6 +181,11 @@ export function initNotify() {
   };
   baseIcon.src = '/favicon.svg';
   on('unread', updateBadge);
+  on('requests', updateBadge);
+  // Clicking one of the app's notifications opens what it was about.
+  desktop?.onNotificationClick((tag) => {
+    if (tag) emit('navigate', tag);
+  });
   on('test-sound', () => {
     unlockAudio();
     chime();

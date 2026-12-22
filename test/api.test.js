@@ -13,7 +13,7 @@ let base;
 let dataDir;
 
 before(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'localshare-test-'));
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pigeon-test-'));
   instance = createApp({ port: 0, host: '127.0.0.1', dataDir, maxFileSizeMB: 1, minFreeDiskMB: 0 });
   const port = await instance.listen();
   base = `http://127.0.0.1:${port}`;
@@ -261,7 +261,7 @@ test('a file can be uploaded, downloaded whole or in part, and deleted', async (
   assert.equal((await bob.request('GET', `/api/files/${file.id}`)).status, 404);
 });
 
-test('uploaded web pages and scripts cannot run inside LocalShare', async () => {
+test('uploaded web pages and scripts cannot run inside Pigeon', async () => {
   const alice = await newClient();
   const html = Buffer.from('<script>alert(document.cookie)</script>');
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
@@ -740,7 +740,7 @@ test('the page is served with a policy that blocks outside content', async () =>
 });
 
 test('devices that stay away for two months are forgotten, with their private files', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'localshare-prune-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pigeon-prune-'));
   const savedBase = base;
   const server = createApp({ port: 0, host: '127.0.0.1', dataDir: dir, minFreeDiskMB: 0 });
   try {
@@ -775,7 +775,7 @@ test('devices that stay away for two months are forgotten, with their private fi
 });
 
 test('uploads are refused when the disk is nearly full', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'localshare-full-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pigeon-full-'));
   const savedBase = base;
   // Asking for more free space than any disk has makes every disk "nearly full".
   const server = createApp({ port: 0, host: '127.0.0.1', dataDir: dir, minFreeDiskMB: 1e12 });
@@ -797,7 +797,7 @@ test('uploads are refused when the disk is nearly full', async () => {
 });
 
 test('everything survives a restart', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'localshare-restart-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pigeon-restart-'));
   const options = { port: 0, host: '127.0.0.1', dataDir: dir, minFreeDiskMB: 0 };
   const savedBase = base;
   try {

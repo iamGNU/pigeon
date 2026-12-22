@@ -5,7 +5,7 @@ export class ApiError extends Error {
   }
 }
 
-const OFFLINE = 'Cannot reach LocalShare. Check that you are on the office network.';
+const OFFLINE = 'Cannot reach Pigeon. Check that you are on the office network.';
 
 /** Calls the server and returns the parsed answer. Throws ApiError with a message fit to show. */
 export async function api(method, url, body) {

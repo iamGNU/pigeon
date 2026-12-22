@@ -33,10 +33,14 @@ async function addressFor(askerIp) {
  * can then open http://<name>.local instead of a numeric address, and the
  * name keeps working when the address changes.
  *
- * Resolves to { name, stop }, or to null if the name could not be announced.
+ * `labels` lists the names to answer to; the first is the main one, the rest
+ * are earlier names kept so old bookmarks still work.
+ *
+ * Resolves to { name, names, stop }, or to null if the names could not be announced.
  */
-export function announceLocalName(label) {
-  const name = `${label}.local`;
+export function announceLocalName(labels) {
+  const names = (Array.isArray(labels) ? labels : [labels]).map((label) => `${label}.local`);
+  const name = names[0];
   return new Promise((resolve) => {
     let responder;
     let settled = false;
@@ -60,7 +64,7 @@ export function announceLocalName(label) {
      *    random port and only hear an answer sent straight back to them,
      *    repeating their question and its id.
      */
-    const answer = async (query, rinfo) => {
+    const answer = async (asked, query, rinfo) => {
       const address = await addressFor(rinfo?.address);
       if (!address) return;
       if (rinfo && rinfo.port !== MDNS_PORT) {
@@ -68,13 +72,15 @@ export function announceLocalName(label) {
           {
             id: query.id,
             questions: query.questions,
-            answers: [{ name, type: 'A', ttl: ONE_SHOT_TTL_SECONDS, data: address }],
+            answers: asked.map((one) => ({ name: one, type: 'A', ttl: ONE_SHOT_TTL_SECONDS, data: address })),
           },
           { address: rinfo.address, port: rinfo.port },
         );
         return;
       }
-      responder.respond({ answers: [{ name, type: 'A', ttl: TTL_SECONDS, flush: true, data: address }] });
+      responder.respond({
+        answers: asked.map((one) => ({ name: one, type: 'A', ttl: TTL_SECONDS, flush: true, data: address })),
+      });
     };
 
     responder.on('error', (err) => {
@@ -83,22 +89,28 @@ export function announceLocalName(label) {
       finish(null);
     });
     responder.on('query', (query, rinfo) => {
-      const asked = query.questions.some(
-        (q) => q.name.toLowerCase() === name && (q.type === 'A' || q.type === 'ANY'),
-      );
-      if (asked) answer(query, rinfo).catch(() => {});
+      const asked = [
+        ...new Set(
+          query.questions
+            .filter((q) => q.type === 'A' || q.type === 'ANY')
+            .map((q) => q.name.toLowerCase())
+            .filter((one) => names.includes(one)),
+        ),
+      ];
+      if (asked.length) answer(asked, query, rinfo).catch(() => {});
     });
     responder.on('ready', () => {
-      answer(null, null).catch(() => {}); // tell the network straight away
+      answer(names, null, null).catch(() => {}); // tell the network straight away
       finish({
         name,
+        names,
         stop: () =>
           new Promise((done) => {
-            const bye = { answers: [{ name, type: 'A', ttl: 0, flush: true, data: '0.0.0.0' }] };
             const end = () => responder.destroy(done);
             lanAddresses()
               .then((list) => {
-                if (list[0]) bye.answers[0].data = list[0];
+                const data = list[0] ?? '0.0.0.0';
+                const bye = { answers: names.map((one) => ({ name: one, type: 'A', ttl: 0, flush: true, data })) };
                 responder.respond(bye, end);
               })
               .catch(end);

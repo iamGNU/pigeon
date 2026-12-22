@@ -86,7 +86,7 @@ export function zipName(item) {
   const tops = new Set(item.files.map((f) => (f.path.includes('/') ? f.path.split('/')[0] : null)));
   if (tops.size === 1 && !tops.has(null)) return `${[...tops][0]}.zip`;
   const day = new Date(item.createdAt).toISOString().slice(0, 10);
-  return `LocalShare-${day}.zip`;
+  return `Pigeon-${day}.zip`;
 }
 
 export function formatBytes(bytes) {

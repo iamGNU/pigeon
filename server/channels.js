@@ -28,8 +28,13 @@ export function resolveChannel(store, key, me) {
     const peerId = key.slice(3);
     if (peerId === me.id) throw new HttpError(400, 'You cannot send to yourself.');
     const peer = store.devices.get(peerId);
-    if (!peer) throw new HttpError(404, 'That person is no longer on LocalShare.');
+    if (!peer) throw new HttpError(404, 'That person is no longer on Pigeon.');
     return { channel: dmChannel(me.id, peer.id), type: 'dm', peer };
+  }
+
+  // Comment threads on purchase requests; the order tracker decides who may see them.
+  if (typeof key === 'string' && key.startsWith('req:') && store.channelHooks) {
+    return store.channelHooks.resolve(key, me);
   }
 
   throw new HttpError(400, 'Unknown destination.');
@@ -52,12 +57,14 @@ export function canAccess(store, channel, deviceId) {
     const [, a, b] = channel.split(':');
     return a === deviceId || b === deviceId;
   }
+  if (channel.startsWith('req:')) return Boolean(store.channelHooks?.canAccess(channel, deviceId));
   return false;
 }
 
 /** Who should hear about changes in a channel: 'all' or a list of device ids. */
 export function audience(store, channel) {
   if (channel.startsWith('dm:')) return channel.split(':').slice(1);
+  if (channel.startsWith('req:')) return store.channelHooks?.audience(channel) ?? [];
   if (channel.startsWith('room:')) {
     const room = store.rooms.get(channel.slice(5));
     if (!room) return [];

@@ -9,6 +9,7 @@ import { toast, toastError } from './toast.js';
 import { confirmDialog } from './dialogs.js';
 import { openPreview } from './preview.js';
 import { cancelShare, retryShare, speedOf } from './uploads.js';
+import { requestCard, kindIcon } from './request-card.js';
 
 const feedEl = $('feed');
 const inner = $('feed-inner');
@@ -55,7 +56,11 @@ export function renderHeader() {
     badge = avatar(person, { large: true, dot: true });
     sub = person.online
       ? `Online now · ${person.kind} · only the two of you see this`
-      : `Last seen ${timeAgo(person.lastSeen)} · ${person.kind} · they get it when they open LocalShare`;
+      : `Last seen ${timeAgo(person.lastSeen)} · ${person.kind} · they get it when they open Pigeon`;
+  } else if (info.type === 'request') {
+    const { request } = info;
+    badge = kindIcon(request);
+    sub = `${request.statusLabel} · ${request.roles.owner ? 'your request' : `asked by ${request.requester.name}`} · ${request.department}`;
   } else if (info.type === 'room') {
     badge = h('span.head-icon', icon(info.room.locked ? 'lock' : 'hash'));
     sub = info.room.locked
@@ -66,8 +71,12 @@ export function renderHeader() {
     sub = 'Everyone on this network sees what is shared here';
   }
 
+  const back =
+    info.type === 'request'
+      ? h('button.icon-btn.back.always', { type: 'button', title: 'All requests', 'aria-label': 'Back to all requests', onclick: () => emit('navigate', 'orders') }, icon('back'))
+      : h('button.icon-btn.back', { type: 'button', 'aria-label': 'Back to the list', onclick: () => emit('show-list') }, icon('back'));
   head.replaceChildren(
-    h('button.icon-btn.back', { type: 'button', 'aria-label': 'Back to the list', onclick: () => emit('show-list') }, icon('back')),
+    back,
     badge,
     h('div.head-text', h('h1.head-title', info.title), h('div.head-sub', sub)),
   );
@@ -326,8 +335,9 @@ function buildItem(item) {
       h(
         'div.item-head',
         h('span.item-name', mine ? `${sender.name} (you)` : sender.name),
+        item.badge ? h(`span.role-tag.role-${item.badge.toLowerCase()}`, item.badge) : null,
         h('time.item-meta', { title: formatFull(item.createdAt), dateTime: new Date(item.createdAt).toISOString() }, formatClock(item.createdAt)),
-        h('span.item-meta.item-expiry', expiryText(item.expiresAt)),
+        item.expiresAt ? h('span.item-meta.item-expiry', expiryText(item.expiresAt)) : null,
         tools,
       ),
       item.text ? textBlock(item.text) : null,
@@ -419,6 +429,12 @@ export function updateJob(job) {
 
 function emptyState(key) {
   const info = channelInfo(key);
+  if (info?.type === 'request') {
+    return h(
+      'p.thread-empty',
+      'No comments yet. Ask a question, or add a photo, a quote or the bill. Everyone working on this request sees it.',
+    );
+  }
   if (info?.type === 'dm') {
     return h(
       'div.empty',
@@ -428,7 +444,7 @@ function emptyState(key) {
         'p',
         info.person.online
           ? 'Drop a file here, paste a screenshot, or type a note. They will see it right away.'
-          : 'They are away right now. Whatever you send will be waiting when they open LocalShare.',
+          : 'They are away right now. Whatever you send will be waiting when they open Pigeon.',
       ),
     );
   }
@@ -450,9 +466,9 @@ function emptyState(key) {
 
 /**
  * Draws the current channel.
- * @param {'bottom'|'keep'|'prepend'} mode  where to leave the scroll position:
- *   at the bottom, where it was (following the bottom if it was there), or
- *   on the same item after older ones were added above.
+ * @param {'bottom'|'top'|'keep'|'prepend'} mode  where to leave the scroll position:
+ *   at the bottom, at the top, where it was (following the bottom if it was there),
+ *   or on the same item after older ones were added above.
  */
 export function renderFeed(mode = 'keep') {
   const key = state.current;
@@ -475,6 +491,8 @@ export function renderFeed(mode = 'keep') {
     nodes.push(h('div.empty', h('p', 'Loading…')));
   } else {
     const jobs = state.outgoing.filter((job) => job.channel === key);
+    const info = channelInfo(key);
+    if (info?.type === 'request') nodes.push(requestCard(info.request));
     if (feed.hasMore) {
       nodes.push(
         h('div.feed-more', h('button.btn.small', { type: 'button', onclick: () => emit('load-older') }, 'Show earlier items')),
@@ -494,7 +512,10 @@ export function renderFeed(mode = 'keep') {
 
   inner.replaceChildren(...nodes);
 
-  if (mode === 'bottom' || (mode === 'keep' && wasPinned)) scrollToBottom();
+  if (mode === 'top') {
+    feedEl.scrollTop = 0;
+    measurePinned();
+  } else if (mode === 'bottom' || (mode === 'keep' && wasPinned)) scrollToBottom();
   else if (mode === 'prepend') feedEl.scrollTop = feedEl.scrollHeight - fromBottom;
   else feedEl.scrollTop = top;
 

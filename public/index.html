@@ -5,15 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0f766e">
-  <title>LocalShare</title>
+  <title>Pigeon</title>
   <link rel="icon" id="favicon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Pigeon">
   <link rel="stylesheet" href="/css/app.css">
   <script src="/js/theme.js"></script>
 </head>
 <body>
   <div class="splash" id="splash">
     <div class="splash-mark" aria-hidden="true"></div>
-    <p id="splash-text">Opening LocalShare…</p>
+    <p id="splash-text">Opening Pigeon…</p>
   </div>
 
   <div class="app" id="app" hidden>
@@ -21,7 +24,7 @@
       <header class="side-head">
         <div class="brand">
           <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
-          <span class="brand-name" id="brand-name">LocalShare</span>
+          <span class="brand-name" id="brand-name">Pigeon</span>
         </div>
         <button class="icon-btn" id="btn-phone" type="button" title="Open on a phone" aria-label="Open on a phone"></button>
         <button class="icon-btn" id="btn-settings" type="button" title="Settings" aria-label="Settings"></button>
@@ -38,6 +41,7 @@
       </section>
       <button class="jump" id="btn-jump" type="button" hidden></button>
       <section class="locked" id="locked" hidden></section>
+      <section class="orders" id="orders" aria-label="Orders" hidden></section>
       <footer class="composer" id="composer">
         <div class="composer-inner">
           <div class="staged" id="staged" hidden></div>
@@ -67,7 +71,7 @@
   </div>
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
-  <noscript><p class="noscript">LocalShare needs JavaScript. Please turn it on in your browser.</p></noscript>
+  <noscript><p class="noscript">Pigeon needs JavaScript. Please turn it on in your browser.</p></noscript>
   <script type="module" src="/js/main.js"></script>
 </body>
 </html>

@@ -9,7 +9,10 @@ import QRCode from 'qrcode';
 import { loadConfig, ROOT } from './config.js';
 import { Store, newId } from './store.js';
 import { Hub } from './hub.js';
+import { FailureLimiter } from './limiter.js';
 import { lanUrls } from './netinfo.js';
+import { createOrders } from './orders.js';
+import { listInstallers, INSTALLER } from './downloads.js';
 import {
   HttpError,
   resolveChannel,
@@ -37,35 +40,9 @@ const SWEEP_MS = 30_000;
 const PENDING_IDLE_MS = 60 * 60 * 1000; // an unfinished upload is dropped after an hour of silence
 const DEVICE_FORGET_MS = 60 * 24 * 3600 * 1000; // a device unseen for 60 days is forgotten
 const SOCKET_IDLE_MS = 120_000;
+const HANDOVER_MS = 60_000; // a forwarding link from an old address is good for one use within a minute
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-
-/** Counts failures per key inside a time window, for PIN guessing limits. */
-class FailureLimiter {
-  constructor(max, windowMs) {
-    this.max = max;
-    this.windowMs = windowMs;
-    this.entries = new Map();
-  }
-  blocked(key) {
-    const entry = this.entries.get(key);
-    if (!entry) return false;
-    if (entry.resetAt <= Date.now()) {
-      this.entries.delete(key);
-      return false;
-    }
-    return entry.count >= this.max;
-  }
-  fail(key) {
-    const now = Date.now();
-    let entry = this.entries.get(key);
-    if (!entry || entry.resetAt <= now) {
-      entry = { count: 0, resetAt: now + this.windowMs };
-      this.entries.set(key, entry);
-    }
-    entry.count++;
-  }
-}
 
 function readCookie(req, name) {
   const header = req.headers.cookie;
@@ -86,6 +63,11 @@ function sameOrigin(req) {
   } catch {
     return false;
   }
+}
+
+/** The host name a request was sent to, without the port. */
+function hostOf(req) {
+  return String(req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
 }
 
 function cleanName(input, max) {
@@ -128,6 +110,8 @@ export function createApp(overrides = {}) {
   const pending = new Map(); // upload id -> upload in progress
   const pinDeviceLimit = new FailureLimiter(5, 60_000);
   const pinRoomLimit = new FailureLimiter(20, 10 * 60_000);
+  const handovers = new Map(); // one-time token -> { deviceId, expires }
+  const oldHosts = new Set(config.previousNames.map((name) => `${name}.local`));
 
   const deviceFromReq = (req) => store.deviceByToken(readCookie(req, COOKIE));
 
@@ -144,6 +128,15 @@ export function createApp(overrides = {}) {
       hub.send('all', { type: 'device', device: viewDevice(device) });
     },
     hello: (device) => ({ type: 'hello', ...snapshot(device) }),
+  });
+
+  const orders = createOrders({
+    store,
+    hub,
+    dataDir: config.dataDir,
+    viewDevice,
+    // Only the tests set this (from code, never from config.json): they serve pages from this machine.
+    allowPrivateLinks: overrides.allowPrivateLinks === true,
   });
 
   // ------------------------------------------------------------------- views
@@ -178,6 +171,7 @@ export function createApp(overrides = {}) {
       channel: channelKeyFor(item.channel, viewerId),
       sender: item.sender,
       senderName: item.senderName,
+      badge: item.badge ?? null,
       text: item.text,
       files: item.files.map((f) => ({
         id: f.id,
@@ -214,6 +208,7 @@ export function createApp(overrides = {}) {
         .map(viewDevice),
       rooms: [...store.rooms.values()].map((room) => viewRoom(room, device.id)),
       channels: channelSummaries(device),
+      orders: orders.snapshotFor(device),
     };
   }
 
@@ -278,7 +273,7 @@ export function createApp(overrides = {}) {
     if (free - reserved - bytes < config.minFreeDisk) {
       throw new HttpError(
         507,
-        'The server is almost out of disk space. Ask whoever runs LocalShare to free some up.',
+        'The server is almost out of disk space. Ask whoever runs Pigeon to free some up.',
       );
     }
   }
@@ -295,8 +290,9 @@ export function createApp(overrides = {}) {
     }
     if (now - lastDevicePrune >= 3_600_000) {
       lastDevicePrune = now;
+      const kept = orders.keptDevices();
       for (const device of [...store.devices.values()]) {
-        if (hub.isOnline(device.id)) continue;
+        if (hub.isOnline(device.id) || kept.has(device.id)) continue;
         const idle = now - device.lastSeen;
         // A registration that never opened the page is junk after a day.
         if (idle > DEVICE_FORGET_MS || (!device.seen && idle > 86_400_000)) forgetDevice(device);
@@ -326,6 +322,40 @@ export function createApp(overrides = {}) {
     next(new HttpError(404, 'Not found.'));
   };
 
+  // --- earlier names: forward page loads to the current name, as the same person
+
+  const cookieOptions = { httpOnly: true, sameSite: 'lax', maxAge: COOKIE_MAX_AGE, path: '/' };
+
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (req.path.startsWith('/api/') || !oldHosts.has(hostOf(req))) return next();
+    // Pages still open on the old address keep working (the API is not
+    // forwarded); the next time they load, they move.
+    const port = String(req.headers.host).match(/:(\d+)$/)?.[1];
+    const target = `http://${config.localName}.local${port ? `:${port}` : ''}`;
+    res.set('Cache-Control', 'no-store');
+    const device = deviceFromReq(req);
+    if (!device) return res.redirect(302, `${target}/`);
+    const now = Date.now();
+    for (const [key, entry] of handovers) if (entry.expires <= now) handovers.delete(key);
+    const token = crypto.randomBytes(24).toString('base64url');
+    handovers.set(token, { deviceId: device.id, expires: now + HANDOVER_MS });
+    // A #room:… part of the old address is kept by the browser across the redirects.
+    res.redirect(302, `${target}/handover?t=${token}`);
+  });
+
+  app.get('/handover', (req, res) => {
+    const token = String(req.query.t ?? '');
+    const entry = handovers.get(token);
+    handovers.delete(token);
+    // A browser that already has an identity on this address keeps it.
+    if (entry && entry.expires > Date.now() && !deviceFromReq(req)) {
+      const device = store.devices.get(entry.deviceId);
+      if (device) res.cookie(COOKIE, store.addToken(device), cookieOptions);
+    }
+    res.set('Cache-Control', 'no-store').redirect(302, '/');
+  });
+
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) {
@@ -340,7 +370,7 @@ export function createApp(overrides = {}) {
     let device = deviceFromReq(req);
     let token = readCookie(req, COOKIE);
     if (!device) ({ device, token } = store.createDevice(req.headers['user-agent']));
-    res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', maxAge: COOKIE_MAX_AGE, path: '/' });
+    res.cookie(COOKIE, token, cookieOptions);
     store.touch(device);
 
     const port = server.address()?.port ?? config.port;
@@ -350,6 +380,7 @@ export function createApp(overrides = {}) {
         version: VERSION,
         maxFileSize: config.maxFileSize,
         maxFilesPerShare: config.maxFilesPerShare,
+        currency: config.currency,
         expiryOptions: Object.keys(EXPIRY),
         lanUrls: await lanUrls(port, announcedName),
       },
@@ -360,8 +391,12 @@ export function createApp(overrides = {}) {
   app.patch('/api/me', auth, json, (req, res) => {
     const name = cleanName(req.body?.name, 32);
     if (!name) throw new HttpError(400, 'Enter a name.');
-    store.renameDevice(req.device, name);
-    hub.send('all', { type: 'device', device: viewDevice(req.device) });
+    // Devices linked together are one person, with one name.
+    const linked = [...store.devices.values()].filter((d) => d.personId === req.device.personId);
+    for (const device of linked) {
+      store.renameDevice(device, name);
+      hub.send('all', { type: 'device', device: viewDevice(device) });
+    }
     res.json({ me: { ...viewDevice(req.device), custom: true } });
   });
 
@@ -376,12 +411,16 @@ export function createApp(overrides = {}) {
   });
 
   app.post('/api/items', auth, json, (req, res) => {
-    const { channel } = resolveChannel(store, req.body?.channel, req.device);
-    const expiresAt = expiryFrom(req.body?.expiresIn);
+    const { channel, type } = resolveChannel(store, req.body?.channel, req.device);
+    const onRequest = type === 'request';
+    // Comments on purchase requests are records: they never expire.
+    const expiresAt = onRequest ? null : expiryFrom(req.body?.expiresIn);
     const text = cleanText(req.body?.text);
     if (!text) throw new HttpError(400, 'Type something to send.');
-    const item = store.addItem({ channel, sender: req.device, text, expiresAt });
+    const badge = onRequest ? orders.commentBadge(req.device, channel) : null;
+    const item = store.addItem({ channel, sender: req.device, text, expiresAt, badge });
     store.touch(req.device);
+    if (onRequest) orders.onComment(item, req.device);
     announceItem(item);
     res.status(201).json({ item: viewItem(item, req.device.id) });
   });
@@ -392,6 +431,7 @@ export function createApp(overrides = {}) {
       throw new HttpError(404, 'This was already removed.');
     }
     if (item.sender !== req.device.id) throw new HttpError(403, 'Only the sender can delete this.');
+    if (item.channel.startsWith('req:')) orders.onCommentDeleted(item, req.device);
     removeAndAnnounce(item);
     res.json({ ok: true });
   });
@@ -408,8 +448,8 @@ export function createApp(overrides = {}) {
   // --- uploads: announce the files, send each one, then commit
 
   app.post('/api/uploads', auth, json, async (req, res) => {
-    const { channel } = resolveChannel(store, req.body?.channel, req.device);
-    expiryFrom(req.body?.expiresIn); // checked now, applied when the upload is committed
+    const { type } = resolveChannel(store, req.body?.channel, req.device);
+    if (type !== 'request') expiryFrom(req.body?.expiresIn); // checked now, applied when the upload is committed
     const text = cleanText(req.body?.text);
     const files = req.body?.files;
     if (!Array.isArray(files) || files.length === 0) {
@@ -545,7 +585,8 @@ export function createApp(overrides = {}) {
     pending.delete(upload.id);
     try {
       // The room may have been deleted while the files were on their way.
-      const { channel } = resolveChannel(store, upload.channelKey, req.device);
+      const { channel, type } = resolveChannel(store, upload.channelKey, req.device);
+      const onRequest = type === 'request';
       const files = [];
       for (const slot of upload.files) {
         await fs.promises.rename(path.join(upload.dir, slot.id), path.join(store.filesDir, slot.id));
@@ -556,9 +597,11 @@ export function createApp(overrides = {}) {
         sender: req.device,
         text: upload.text,
         files,
-        expiresAt: expiryFrom(upload.expiresIn),
+        expiresAt: onRequest ? null : expiryFrom(upload.expiresIn),
+        badge: onRequest ? orders.commentBadge(req.device, channel) : null,
       });
       store.touch(req.device);
+      if (onRequest) orders.onComment(item, req.device);
       announceItem(item);
       res.status(201).json({ item: viewItem(item, req.device.id) });
     } finally {
@@ -592,7 +635,7 @@ export function createApp(overrides = {}) {
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, max-age=3600',
     });
-    // Uploaded content must never run scripts as part of LocalShare. Browsers'
+    // Uploaded content must never run scripts as part of Pigeon. Browsers'
     // built-in PDF viewers refuse to load under "sandbox", and PDFs cannot
     // script the page, so they are the one exception.
     if (preview !== 'pdf') {
@@ -689,6 +732,34 @@ export function createApp(overrides = {}) {
     res.json({ ok: true });
   });
 
+  // --- the desktop app: how it recognises a Pigeon server, and its installers
+
+  app.get('/api/health', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ app: 'pigeon', name: config.appName, version: VERSION });
+  });
+
+  const downloadsDir = path.join(config.dataDir, 'downloads');
+
+  app.get('/api/desktop', auth, (_req, res) => {
+    res.json({
+      files: listInstallers(downloadsDir).map(({ name, size, platform, arch }) => ({ name, size, platform, arch })),
+      releases: config.desktopRepo ? `https://github.com/${config.desktopRepo}/releases/latest` : null,
+    });
+  });
+
+  app.get('/downloads/:name', (req, res) => {
+    const name = req.params.name;
+    const file = path.join(downloadsDir, name);
+    if (!INSTALLER.test(name) || !fs.existsSync(file)) throw new HttpError(404, 'That download is not available.');
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': contentDisposition('attachment', name),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache',
+    });
+    res.sendFile(file);
+  });
+
   // --- QR code
 
   app.get('/api/qr.svg', auth, async (req, res) => {
@@ -705,6 +776,9 @@ export function createApp(overrides = {}) {
     if (channel === 'office') return 'Office board';
     if (channel.startsWith('room:')) {
       return `Room: ${store.rooms.get(channel.slice(5))?.name ?? '(deleted)'}`;
+    }
+    if (channel.startsWith('req:')) {
+      return `Request #${orders.book.requests.get(channel.slice(4))?.number ?? '?'}`;
     }
     const [, a, b] = channel.split(':');
     return `Private: ${nameOf(a)} and ${nameOf(b)}`;
@@ -756,7 +830,10 @@ export function createApp(overrides = {}) {
     const days = Number(req.body?.olderThanDays);
     if (!(days >= 0)) throw new HttpError(400, 'Give a number of days.');
     const cutoff = Date.now() - days * 86_400_000;
-    const old = [...store.items.values()].filter((item) => item.createdAt <= cutoff);
+    // Comments and files on purchase requests are records and are never purged.
+    const old = [...store.items.values()].filter(
+      (item) => item.createdAt <= cutoff && !item.channel.startsWith('req:'),
+    );
     let bytes = 0;
     for (const item of old) {
       bytes += item.files.reduce((sum, f) => sum + f.size, 0);
@@ -809,6 +886,8 @@ export function createApp(overrides = {}) {
     res.json({ ok: true });
   });
 
+  orders.mount(app, { auth, json, adminOnly });
+
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Not found.')));
 
   // --- the page itself
@@ -825,6 +904,30 @@ export function createApp(overrides = {}) {
     "form-action 'self'",
     "frame-ancestors 'self'",
   ].join('; ');
+
+  // For "Add to Home screen" on phones: the name and icon under it. It opens in
+  // the browser ("browser"), because a separate full-screen app gets its own
+  // cookies on iPhones and would count as a new device.
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.set({ 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.send(
+      JSON.stringify({
+        name: config.appName,
+        short_name: config.appName.slice(0, 12),
+        description: 'Files and purchase requests for the office',
+        start_url: '/',
+        scope: '/',
+        display: 'browser',
+        background_color: '#f4f5f7',
+        theme_color: '#0f766e',
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      }),
+    );
+  });
 
   app.use(
     express.static(path.join(ROOT, 'public'), {
@@ -875,6 +978,7 @@ export function createApp(overrides = {}) {
     } catch (err) {
       console.error('Clean-up failed:', err);
     }
+    orders.sweep().catch((err) => console.error('Order backup failed:', err.message));
   }, SWEEP_MS);
   sweepTimer.unref?.();
 
@@ -884,6 +988,7 @@ export function createApp(overrides = {}) {
     store,
     hub,
     config,
+    orders,
     sweep,
     /** Call once the local name is being announced, so the page offers it. */
     setAnnouncedName(name) {
@@ -907,6 +1012,7 @@ export function createApp(overrides = {}) {
         server.closeAllConnections?.();
       });
       await store.flush();
+      await orders.flush();
     },
   };
 }

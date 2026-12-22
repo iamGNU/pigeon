@@ -1,7 +1,7 @@
 {
-  "name": "localshare",
+  "name": "pigeon",
   "version": "1.0.0",
-  "description": "No-login file sharing for everyone on the same office network",
+  "description": "No-login file sharing and purchase tracking for an office network",
   "type": "module",
   "private": true,
   "engines": {
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server/index.js",
     "admin": "node server/cli.js",
-    "test": "node --test"
+    "test": "node --test test/*.test.js"
   },
   "license": "MIT",
   "dependencies": {

@@ -6,8 +6,14 @@ export const state = {
   rooms: new Map(), // id -> { id, name, locked, joined, mine, createdAt }
   channels: new Map(), // key -> { unread, lastSeq, lastAt }
   feeds: new Map(), // key -> { items: [], hasMore, loaded }
-  current: 'office', // channel key: "office", "room:<id>" or "dm:<device id>"
+  current: 'office', // "office", "room:<id>", "dm:<device id>", "req:<request id>" or "orders/…"
   outgoing: [], // uploads in progress
+
+  // The order tracker
+  requests: new Map(), // id -> request: every open one this device may see, plus any opened
+  staff: null, // { id, name, approver, admin } while signed in as an approver or admin
+  roster: [], // everyone who is an approver or admin
+  person: null, // { id, devices }: devices linked together count as one requester
 };
 
 const handlers = new Map();
@@ -37,6 +43,10 @@ export function channelInfo(key) {
   if (key?.startsWith('dm:')) {
     const person = state.devices.get(key.slice(3));
     return person && person.id !== state.me.id ? { type: 'dm', title: person.name, person } : null;
+  }
+  if (key?.startsWith('req:')) {
+    const request = state.requests.get(key.slice(4));
+    return request ? { type: 'request', title: `#${request.number} ${request.title}`, request } : null;
   }
   return null;
 }

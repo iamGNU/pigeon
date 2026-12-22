@@ -5,13 +5,14 @@ import { randomName, deviceKind, COLOR_COUNT } from './names.js';
 
 export const newId = (bytes = 9) => crypto.randomBytes(bytes).toString('base64url');
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const MAX_TOKENS = 5; // one per address the browser has used (name, old name, numeric address)
 
 function hashPin(pin, salt) {
   return crypto.scryptSync(String(pin), salt, 32).toString('hex');
 }
 
 /**
- * Everything LocalShare knows, held in memory and written to data/db.json.
+ * Everything Pigeon knows, held in memory and written to data/db.json.
  * Uploaded files live in data/files/<file id>; their names are only in db.json.
  *
  * Channels are named "office", "room:<room id>" or "dm:<id>:<id>" (the two
@@ -56,8 +57,13 @@ export class Store {
       this.seq = Number(data.seq) || 0;
       for (const device of data.devices ?? []) {
         device.reads ??= {};
+        device.personId ??= device.id;
+        if (!device.tokenHashes) {
+          device.tokenHashes = device.tokenHash ? [device.tokenHash] : [];
+          delete device.tokenHash;
+        }
         this.devices.set(device.id, device);
-        this.tokens.set(device.tokenHash, device.id);
+        for (const hash of device.tokenHashes) this.tokens.set(hash, device.id);
       }
       for (const room of data.rooms ?? []) this.rooms.set(room.id, room);
       const items = (data.items ?? []).sort((a, b) => a.seq - b.seq);
@@ -118,9 +124,11 @@ export class Store {
     const taken = new Set([...this.devices.values()].map((d) => d.name.toLowerCase()));
     const token = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
+    const id = newId(9);
     const device = {
-      id: newId(9),
-      tokenHash: sha256(token),
+      id,
+      personId: id, // devices linked by QR code share one person id (for purchase requests)
+      tokenHashes: [sha256(token)],
       name: randomName(taken),
       custom: false,
       color: crypto.randomInt(COLOR_COUNT),
@@ -132,9 +140,22 @@ export class Store {
       reads: {}, // channel -> seq of the newest item this device has read
     };
     this.devices.set(device.id, device);
-    this.tokens.set(device.tokenHash, device.id);
+    this.tokens.set(device.tokenHashes[0], device.id);
     this.scheduleSave();
     return { device, token };
+  }
+
+  /**
+   * Another key for the same device, for a different address of this server
+   * (browsers keep cookies per address). The oldest keys are dropped.
+   */
+  addToken(device) {
+    const token = crypto.randomBytes(32).toString('hex');
+    device.tokenHashes.push(sha256(token));
+    this.tokens.set(sha256(token), device.id);
+    while (device.tokenHashes.length > MAX_TOKENS) this.tokens.delete(device.tokenHashes.shift());
+    this.scheduleSave();
+    return token;
   }
 
   deviceByToken(token) {
@@ -176,7 +197,7 @@ export class Store {
         if (channel.startsWith('dm:') && channel.split(':').includes(id)) delete other.reads[channel];
       }
     }
-    this.tokens.delete(device.tokenHash);
+    for (const hash of device.tokenHashes) this.tokens.delete(hash);
     this.devices.delete(id);
     this.scheduleSave();
     return removed;
@@ -242,13 +263,14 @@ export class Store {
     for (const file of item.files) this.fileIndex.set(file.id, item);
   }
 
-  addItem({ channel, sender, text = '', files = [], expiresAt = null }) {
+  addItem({ channel, sender, text = '', files = [], expiresAt = null, badge = null }) {
     const item = {
       id: newId(12),
       seq: ++this.seq,
       channel,
       sender: sender.id,
       senderName: sender.name, // shown if the sender's device is later forgotten
+      ...(badge ? { badge } : {}), // the sender's role, on purchase request threads
       text,
       files, // [{ id, name, path, size }]
       createdAt: Date.now(),

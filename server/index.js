@@ -8,7 +8,7 @@ let instance;
 try {
   instance = createApp();
 } catch (err) {
-  console.error(`LocalShare could not start: ${err.message}`);
+  console.error(`Pigeon could not start: ${err.message}`);
   process.exit(1);
 }
 const { config, store } = instance;
@@ -19,18 +19,20 @@ try {
 } catch (err) {
   if (err.code === 'EADDRINUSE') {
     console.error(
-      `Port ${config.port} is already in use. Stop the other program, or start LocalShare on ` +
+      `Port ${config.port} is already in use. Stop the other program, or start Pigeon on ` +
         `another port, for example:  PORT=8081 npm start`,
     );
   } else if (err.code === 'EACCES') {
     console.error(`This user is not allowed to use port ${config.port}. Try a port above 1024.`);
   } else {
-    console.error(`LocalShare could not start: ${err.message}`);
+    console.error(`Pigeon could not start: ${err.message}`);
   }
   process.exit(1);
 }
 
-const announced = config.localName ? await announceLocalName(config.localName) : null;
+const announced = config.localName
+  ? await announceLocalName([config.localName, ...config.previousNames])
+  : null;
 if (announced) instance.setAnnouncedName(announced.name);
 
 const urls = await lanUrls(port, announced?.name);
@@ -44,6 +46,9 @@ if (urls.length === 0) {
   if (announced) {
     console.log(`\n  The first one is a name that stays the same. If a device cannot open it,`);
     console.log('  use the numeric address instead.');
+    for (const old of announced.names.slice(1)) {
+      console.log(`  The old address http://${old} still works and forwards people here.`);
+    }
   }
   console.log(`\n  On this machine you can also use http://localhost:${port}`);
   console.log('\n  Phones can scan this code:\n');
@@ -59,7 +64,7 @@ let stopping = false;
 async function stop() {
   if (stopping) return;
   stopping = true;
-  console.log('\n  Stopping LocalShare...');
+  console.log('\n  Stopping Pigeon...');
   const force = setTimeout(() => process.exit(0), 5000);
   force.unref();
   try {

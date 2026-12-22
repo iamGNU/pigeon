@@ -57,7 +57,7 @@ export async function lanAddresses() {
 
 /**
  * Addresses to hand out, best first. `name` is the announced local name
- * (for example "localshare.local"), if there is one.
+ * (for example "pigeon.local"), if there is one.
  */
 export async function lanUrls(port, name = null) {
   const suffix = port === 80 ? '' : `:${port}`;

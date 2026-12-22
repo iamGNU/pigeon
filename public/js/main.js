@@ -3,10 +3,18 @@ import { state, on, emit, channelInfo, dropChannel } from './state.js';
 import { api } from './api.js';
 import { toast, toastError } from './toast.js';
 import { connectLive } from './live.js';
-import { initNotify, notifyItem } from './notify.js';
+import { initNotify, notifyItem, notifyRequest } from './notify.js';
 import { initSidebar, renderSidebar } from './sidebar.js';
 import { initComposer, updateComposer, hasDraft } from './composer.js';
 import { sending } from './uploads.js';
+import { renameDialog } from './dialogs.js';
+import { desktopAppDialog, homeScreenDialog } from './apps.js';
+import { applyOrders, upsertRequest, dropRequest } from './orders-data.js';
+import { showOrders, refreshOrders, isOrdersRoute, resetOrdersCache } from './orders.js';
+import { forgetSpending } from './spending.js';
+import {
+  claimLinkToken, signInDialog, signOut, changePinDialog, linkedDevicesDialog, enterLinkCodeDialog,
+} from './staff.js';
 import {
   renderFeed, renderHeader, renderLocked, updateJob, refreshTimes, isPinned, offerJump,
   forgetItemElement, forgetItemElements,
@@ -27,17 +35,17 @@ function applySnapshot(data) {
   state.devices = new Map(data.devices.map((d) => [d.id, d]));
   state.rooms = new Map(data.rooms.map((r) => [r.id, r]));
   state.channels = new Map(Object.entries(data.channels));
+  applyOrders(data.orders);
 }
 
 const feedShowing = () => !isNarrow() || document.body.classList.contains('show-feed');
 
-/** Is the person looking at this channel right now? */
-const watching = (key) =>
-  key === state.current &&
-  document.visibilityState === 'visible' &&
-  document.hasFocus() &&
-  feedShowing() &&
-  isPinned();
+/** Is this channel on screen, in a window the person is using? */
+const onScreen = (key) =>
+  key === state.current && document.visibilityState === 'visible' && document.hasFocus() && feedShowing();
+
+/** Is the person looking at this channel's newest items right now? */
+const watching = (key) => onScreen(key) && isPinned();
 
 function markRead() {
   const key = state.current;
@@ -105,25 +113,71 @@ async function openChannel(key) {
   renderSidebar();
   renderHeader();
   updateComposer();
+  $('orders').hidden = true;
   $('locked').hidden = !locked;
   $('feed').hidden = locked;
   $('composer').hidden = locked;
   $('btn-jump').hidden = true;
   if (locked) return renderLocked(info.room);
 
+  // A request opens on its card at the top; other channels on the newest item.
+  const start = info.type === 'request' ? 'top' : 'bottom';
   const feed = state.feeds.get(key);
   if (feed?.error) state.feeds.delete(key);
-  renderFeed('bottom');
+  renderFeed(start);
   if (!state.feeds.get(key)?.loaded) {
     await loadFeed(key);
     if (state.current !== key) return;
-    renderFeed('bottom');
+    renderFeed(start);
   }
   markRead();
 }
 
-function route() {
+/** Shows the Orders screen (lists, forms, team, log) in place of a feed. */
+function openOrders(key) {
+  state.current = key;
+  missed = 0;
+  $('feed').hidden = true;
+  $('locked').hidden = true;
+  $('composer').hidden = true;
+  $('btn-jump').hidden = true;
+  $('orders').hidden = false;
+  renderSidebar();
+  showOrders(key);
+}
+
+/** A request that is not in memory (a finished one, or one opened from a link). */
+async function fetchRequest(id) {
+  try {
+    const { request } = await api('GET', `/api/requests/${encodeURIComponent(id)}`);
+    upsertRequest(request);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function route() {
   const key = decodeURIComponent(location.hash.slice(1));
+  if (key.startsWith('link=')) {
+    // Opened from the QR code of "Link another device".
+    history.replaceState(null, '', `${location.pathname}#orders/mine`);
+    await claimLinkToken(key.slice(5));
+    return route();
+  }
+  if (isOrdersRoute(key)) {
+    document.body.classList.add('show-feed');
+    return openOrders(key);
+  }
+  if (key.startsWith('req:') && !channelInfo(key)) {
+    const found = await fetchRequest(key.slice(4));
+    if (decodeURIComponent(location.hash.slice(1)) !== key) return; // moved on while loading
+    if (!found) {
+      toast({ title: 'That request is not available to you.' });
+      history.replaceState(null, '', `${location.pathname}#orders`);
+      return route();
+    }
+  }
   if (!key) {
     // No channel in the address: phones show the list, computers the Office board.
     document.body.classList.remove('show-feed');
@@ -138,9 +192,9 @@ function route() {
 }
 
 function navigate(key) {
-  if (location.hash.slice(1) === key) {
+  if (decodeURIComponent(location.hash.slice(1)) === key) {
     document.body.classList.add('show-feed');
-    return openChannel(key);
+    return route();
   }
   location.hash = key; // triggers route()
 }
@@ -265,7 +319,7 @@ function handleEvent(event) {
       return upsertDevice(event.device);
     case 'device-removed':
       state.devices.delete(event.id);
-      return leaveIfCurrent(`dm:${event.id}`, 'That person is no longer on LocalShare.');
+      return leaveIfCurrent(`dm:${event.id}`, 'That person is no longer on Pigeon.');
     case 'room': {
       const before = state.rooms.get(event.room.id);
       state.rooms.set(event.room.id, event.room);
@@ -273,6 +327,21 @@ function handleEvent(event) {
       if (state.current === `room:${event.room.id}` && before?.joined !== event.room.joined) route();
       return;
     }
+    case 'request': {
+      forgetSpending(); // a purchase may have changed
+      const before = upsertRequest(event.request);
+      // The card at the top shows the change, wherever the thread is scrolled.
+      return notifyRequest(before, event.request, { watching: onScreen(`req:${event.request.id}`) });
+    }
+    case 'request-gone':
+      return dropRequest(event.id);
+    case 'orders':
+      applyOrders(event);
+      resetOrdersCache();
+      return emit('requests');
+    case 'roster':
+      state.roster = event.roster;
+      return refreshOrders();
     case 'room-removed': {
       const room = state.rooms.get(event.id);
       state.rooms.delete(event.id);
@@ -302,18 +371,49 @@ function setConnected(connected) {
   }, 2500);
 }
 
+/** Something about requests changed: redraw whatever shows them. */
+function refreshRequestViews() {
+  renderSidebar();
+  emit('unread');
+  const key = state.current;
+  if (isOrdersRoute(key)) {
+    showOrders(key); // also leaves a tab the person may no longer use
+  } else if (key.startsWith('req:')) {
+    if (!channelInfo(key)) {
+      toast({ title: 'You can no longer see that request.' });
+      return navigate('orders');
+    }
+    renderHeader();
+    updateComposer();
+    renderFeed('keep');
+  }
+}
+
 // ------------------------------------------------------------------- start
 
 function wire() {
   on('navigate', navigate);
   on('show-list', showList);
   on('show-feed', () => document.body.classList.add('show-feed'));
-  on('reopen', () => openChannel(state.current));
+  on('reopen', route);
   on('load-older', loadOlder);
   on('seen', markRead);
   on('item', (item) => addItem(item));
   on('item-gone', removeItem);
   on('rooms', renderSidebar);
+  on('rename', renameDialog);
+  on('staff-signin', signInDialog);
+  on('desktop-app', desktopAppDialog);
+  on('home-screen', homeScreenDialog);
+  on('staff-signout', signOut);
+  on('staff-pin', changePinDialog);
+  on('link-devices', linkedDevicesDialog);
+  on('link-enter', enterLinkCodeDialog);
+  on('requests', refreshRequestViews);
+  on('orders-changed', () => {
+    resetOrdersCache();
+    refreshRequestViews();
+  });
   on('people', () => {
     forgetItemElements();
     renderSidebar();
@@ -356,6 +456,7 @@ async function start() {
     return;
   }
   document.title = state.app.name;
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', state.app.name);
   wire();
   initNotify();
   initSidebar();
