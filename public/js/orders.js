@@ -1,12 +1,14 @@
-// The Orders screen: tabs for each role, the lists of requests, the form for
-// a new request, and (for admins) the team and the change log.
-import { $, h, setChildren, timeAgo, formatFull, linkify, isCoarse, formatBytes, isWide } from './util.js';
+// The Orders screens: the lists of requests for each role, the form for a new
+// request, and (for admins) spending, the change log and the team.
+import { $, h, setChildren, timeAgo, formatFull, linkify, isCoarse, formatBytes, isWide, isNarrow } from './util.js';
 import { icon } from './icons.js';
 import { state, emit, unreadOf } from './state.js';
 import { api } from './api.js';
 import { toast, toastError } from './toast.js';
 import { startShare } from './uploads.js';
-import { needsMe, quantityText, upsertRequest, money, tone } from './orders-data.js';
+import {
+  needsMe, upsertRequest, money, tone, progressOf, ORDER_LISTS, orderPages, defaultList, currentList, listCount,
+} from './orders-data.js';
 import { describeValue, deviceNote } from './request-card.js';
 import { addStaffDialog, editStaffDialog, resetPinDialog, removeStaff } from './staff.js';
 import { renderSpending, forgetSpending } from './spending.js';
@@ -17,41 +19,28 @@ import { whoAmI } from './sidebar.js';
 const pane = $('orders');
 const listPane = $('list-pane');
 let route = 'orders/mine';
-let listTab = null; // the list last looked at, to come back to from a request
 let filterText = '';
 let departments = null; // suggestions for the form, loaded once
 const finished = { loading: false, loaded: false, hasMore: false };
 const logView = { entries: [], hasMore: false, query: '', loaded: false, problem: null };
 
-const TABS = [
-  { key: 'mine', label: 'Mine', show: () => true },
-  { key: 'approve', label: 'To approve', show: () => state.staff?.approver },
-  { key: 'buy', label: 'To order', show: () => state.staff?.admin },
-  { key: 'spending', title: 'Spending', show: () => state.staff?.admin },
-  { key: 'log', title: 'Log', show: () => state.staff?.admin },
-  { key: 'team', title: 'Approvers and admins', show: () => state.staff?.admin },
-];
 const LISTS = new Set(['mine', 'approve', 'buy']);
 const TOOLS = new Set(['spending', 'log', 'team']);
+const LIST_HINTS = {
+  mine: 'What you asked for, and how far each one has got',
+  approve: 'Requests sent to you for a decision',
+  buy: 'Approved requests to buy and keep up to date',
+};
 
 export const isOrdersRoute = (key) => key === 'orders' || key?.startsWith('orders/');
-
-function defaultTab() {
-  if (state.staff?.admin) return 'buy';
-  if (state.staff?.approver) return 'approve';
-  return 'mine';
-}
-
-const usable = (tab) => TABS.find((t) => t.key === tab)?.show() ?? false;
-const currentList = () => (listTab && usable(listTab) ? listTab : defaultTab());
 
 /** Shows the Orders screen for a route such as "orders/approve" or "orders/new". */
 export function showOrders(key) {
   const [, asked, id] = key.split('/');
   const tab = asked || currentList();
-  const known = TABS.find((t) => t.key === tab);
-  if (known && !known.show()) return emit('navigate', `orders/${defaultTab()}`);
-  if (LISTS.has(tab)) listTab = tab;
+  const known = orderPages().find((page) => page.key === tab);
+  if (known && !known.show()) return emit('navigate', `orders/${defaultList()}`);
+  if (LISTS.has(tab)) state.ordersList = tab;
   const next = `orders/${tab}${id ? `/${id}` : ''}`;
   // Coming back to a form that is still on screen (a reconnect, an update): keep what was typed.
   if ((tab === 'new' || tab === 'edit') && next === route && pane.querySelector('form.req-form')) {
@@ -103,15 +92,15 @@ function renderListPane() {
   const scroll = listPane.querySelector('.list-body')?.scrollTop ?? 0;
   setChildren(
     listPane,
-    h('div.list-head', h('h1.head-title', 'Orders'), h('span.spacer'), headButtons()),
-    h('div.list-body', listBody(tab)),
+    h('div.list-head', h('h1.head-title', ORDER_LISTS.find((list) => list.key === tab).title)),
+    h('div.list-body', listBody(tab, { beside: true })),
   );
   listPane.querySelector('.list-body').scrollTop = scroll;
 }
 
 // ------------------------------------------------------------------ header
 
-/** Spending, the log and the team: the admin's tools, one tap away. */
+/** Spending, the log and the team, on a phone. Computers have them in the sidebar and under your name. */
 function adminMenu(anchor) {
   openMenu(
     anchor,
@@ -130,6 +119,7 @@ function adminMenu(anchor) {
   );
 }
 
+/** On a phone, where there is no sidebar: New, and the admin's pages. */
 function headButtons() {
   return [
     h('button.btn.primary.small', { type: 'button', onclick: () => emit('navigate', 'orders/new') }, icon('plus'), h('span', 'New')),
@@ -147,6 +137,7 @@ function renderHeader() {
   const head = $('main-head');
   const [, tab] = route.split('/');
   const split = !listPane.hidden;
+  const phone = isNarrow();
   head.hidden = false;
   if (tab === 'new' || tab === 'edit') {
     const title = tab === 'edit' ? 'Change request' : 'New request';
@@ -159,30 +150,35 @@ function renderHeader() {
   if (TOOLS.has(tab)) {
     return setChildren(
       head,
-      backButton('Orders', () => emit('navigate', 'orders')),
-      h('div.head-text', h('h1.head-title', TABS.find((t) => t.key === tab).title)),
+      phone ? backButton('Orders', () => emit('navigate', 'orders')) : null,
+      h('div.head-text', h('h1.head-title', orderPages().find((page) => page.key === tab).title)),
     );
   }
   if (split) {
     head.hidden = true; // the list beside has its own header
     return;
   }
-  setChildren(
-    head,
-    h('div.head-text', h('h1.head-title', 'Orders'), h('div.head-sub', state.staff ? `${state.staff.name} · ${whoAmI()}` : 'Ask for parts and supplies, and follow them')),
-    headButtons(),
-  );
+  if (phone) {
+    // One screen for every list: the chips under the header switch between them.
+    return setChildren(
+      head,
+      h('div.head-text', h('h1.head-title', 'Orders'), h('div.head-sub', state.staff ? `${state.staff.name} · ${whoAmI()}` : 'Ask for parts and supplies, and follow them')),
+      headButtons(),
+    );
+  }
+  const list = ORDER_LISTS.find((l) => l.key === tab) ?? ORDER_LISTS[0];
+  setChildren(head, h('div.head-text', h('h1.head-title', list.title), h('div.head-sub', LIST_HINTS[list.key])));
 }
 
-/** Mine, To approve, To order: shown when there is more than one. */
+/** Mine, To approve, To order, on a phone: shown when there is more than one. */
 function chips(current) {
-  const shown = TABS.filter((t) => LISTS.has(t.key) && t.show());
+  const shown = ORDER_LISTS.filter((list) => list.show());
   if (shown.length < 2) return null;
   return h(
     'nav.chips',
     { 'aria-label': 'Which requests' },
     shown.map((tab) => {
-      const count = tabCount(tab.key);
+      const count = listCount(tab.key);
       return h(
         `button.chip-btn${tab.key === current ? '.active' : ''}`,
         { type: 'button', 'aria-pressed': String(tab.key === current), onclick: () => emit('navigate', `orders/${tab.key}`) },
@@ -193,20 +189,23 @@ function chips(current) {
   );
 }
 
-function tabCount(key) {
-  const list = [...state.requests.values()];
-  if (key === 'mine') return list.filter((r) => r.roles.owner && (needsMe(r) || unreadOf(`req:${r.id}`))).length;
-  if (key === 'approve') return list.filter((r) => r.roles.approver && r.status === 'pending').length;
-  if (key === 'buy') return list.filter((r) => r.roles.admin && (r.status === 'approved' || r.status === 'problem')).length;
-  return 0;
-}
-
 // ------------------------------------------------------------------- lists
 
 function matches(request) {
   if (!filterText) return true;
   const hay = `#${request.number} ${request.title} ${request.department} ${request.requester.name} ${request.purchase?.vendor ?? ''} ${request.purchase?.shop ?? ''}`.toLowerCase();
   return hay.includes(filterText.toLowerCase());
+}
+
+/** How far a request has got, as a short line of steps: a small copy of the one on its card. */
+function miniSteps(request) {
+  const { names, reached, finished, stopped, trouble } = progressOf(request);
+  const label = `${request.statusLabel}: step ${reached + 1} of ${names.length}`;
+  return h(
+    `span.mini-steps${stopped ? '.stopped' : ''}${trouble ? '.trouble' : ''}`,
+    { role: 'img', 'aria-label': label, title: label },
+    names.map((_, index) => h(`i${index < reached || finished ? '.done' : index === reached ? '.now' : ''}`)),
+  );
 }
 
 function requestRow(request, { showRequester = true } = {}) {
@@ -228,6 +227,7 @@ function requestRow(request, { showRequester = true } = {}) {
         h('span.req-name', request.title),
         request.urgent ? h('span.urgent-chip', 'Urgent') : null,
       ),
+      miniSteps(request),
       h(
         'span.req-sub',
         h(`span.tone-dot.dot-${tone(request.status)}`),
@@ -311,8 +311,31 @@ function filterBox() {
   return h('div.filter-row', icon('search'), input);
 }
 
-function mineList() {
-  const mine = [...state.requests.values()].filter((r) => r.roles.owner);
+/** The steps every request goes through, shown to someone who has none yet. */
+function sampleSteps() {
+  return h(
+    'ol.steps.sample',
+    { 'aria-label': 'The steps of a request' },
+    ['Requested', 'Approved', 'Ordered', 'Shipped', 'Arrived', 'Received'].map((name) => h('li', h('span.step-bar'), h('span.step-name', name))),
+  );
+}
+
+/** Nothing of your own in progress: what Orders is for, and the way to start. */
+function welcome({ hasPast, large = false }) {
+  return h(
+    `div.empty${large ? '' : '.small'}`,
+    h('span.empty-icon', icon('box')),
+    h('h2', hasPast ? 'Nothing in progress' : 'No requests yet'),
+    h('p', 'Need a part or supplies? Make a request. It goes to the approver you choose, then to the admins who buy it, and you can follow it here until it reaches you.'),
+    sampleSteps(),
+    h('button.btn.primary', { type: 'button', onclick: () => emit('navigate', 'orders/new') }, icon('plus'), 'New request'),
+  );
+}
+
+const myRequests = () => [...state.requests.values()].filter((r) => r.roles.owner);
+
+function mineList({ beside = false } = {}) {
+  const mine = myRequests();
   const open = mine.filter((r) => !r.closed);
   const parts = [];
   if (!state.me.custom && !state.staff) {
@@ -325,14 +348,11 @@ function mineList() {
     );
   }
   if (open.length === 0) {
+    // Beside the list, the open area explains; the list itself stays short.
     parts.push(
-      h(
-        'div.empty.small',
-        h('span.empty-icon', icon('box')),
-        h('h2', mine.length ? 'Nothing in progress' : 'No requests yet'),
-        h('p', 'Need a part or supplies? Make a request. It goes to the approver you choose, then to the admins who buy it, and you can follow it here until it reaches you.'),
-        h('button.btn.primary', { type: 'button', onclick: () => emit('navigate', 'orders/new') }, icon('plus'), 'New request'),
-      ),
+      beside
+        ? h('p.muted.list-empty', mine.length ? 'Nothing in progress.' : 'No requests yet.')
+        : welcome({ hasPast: mine.length > 0 }),
     );
   } else {
     parts.push(
@@ -374,19 +394,20 @@ function buyList() {
   ];
 }
 
-function listBody(tab) {
+function listBody(tab, options) {
   const contents = { mine: mineList, approve: approveList, buy: buyList }[tab] ?? mineList;
-  return [chips(tab), contents()];
+  return [isNarrow() ? chips(tab) : null, contents(options)];
 }
 
 /** Beside the list, before a request is picked. */
 function placeholder() {
+  const mine = myRequests();
+  if (currentList() === 'mine' && !mine.some((r) => !r.closed)) return welcome({ hasPast: mine.length > 0, large: true });
   return h(
     'div.empty',
     h('span.empty-icon', icon('box')),
     h('h2', 'Pick a request'),
-    h('p', 'Its details, its steps and its comments open here. Or make a new request.'),
-    h('button.btn', { type: 'button', onclick: () => emit('navigate', 'orders/new') }, icon('plus'), 'New request'),
+    h('p', 'Its details, its steps and its comments open here.'),
   );
 }
 

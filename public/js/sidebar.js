@@ -1,15 +1,19 @@
-// The places to share (sidebar on computers, a sheet on phones), the menu
-// behind your name, and the tabs at the bottom of a phone screen.
-import { $, h, setChildren, avatar, timeAgo, isPhoneKind } from './util.js';
+// The sidebar on computers (orders first, chat below them), the list of chat
+// places on phones, the menu behind your name, and the phone's bottom tabs.
+import { $, h, setChildren, avatar, timeAgo, isPhoneKind, prefs } from './util.js';
 import { icon } from './icons.js';
 import { state, emit, unreadOf, channelInfo } from './state.js';
-import { ordersBadge } from './orders-data.js';
+import { ordersBadge, ORDER_LISTS, ADMIN_PAGES, currentList, listCount } from './orders-data.js';
 import { renameDialog, newRoomDialog, phoneDialog, settingsDialog } from './dialogs.js';
 import { isPhone, inDesktopApp, isStandalone } from './apps.js';
 import { openMenu } from './menu.js';
 
 const RECENT_MS = 30 * 24 * 3600 * 1000; // people unseen for longer are left out of the list
 const FILTER_FROM = 9; // show the search box once the list is this long
+const PEOPLE_SHOWN = 5; // the rest wait behind "Show all": chat comes second to orders
+const SIDEBAR_PAGES = ADMIN_PAGES.filter((page) => page.key !== 'team'); // the team is under your name
+
+let allPeople = prefs.get('people.all') === '1';
 
 const nav = $('nav');
 const filter = h('input.people-filter', {
@@ -25,10 +29,10 @@ function badge(count, label) {
   return count ? h('span.badge', { 'aria-label': label ?? `${count} unread` }, count > 99 ? '99+' : String(count)) : null;
 }
 
-function navItem({ key, lead, label, title, trailing, count, active = key === state.current }) {
+function navItem({ key, lead, label, title, trailing, count, quiet = false, active = key === state.current }) {
   const unread = count ?? unreadOf(key);
   return h(
-    `button.nav-item${active ? '.active' : ''}${unread ? '.unread' : ''}`,
+    `button.nav-item${quiet ? '.quiet' : ''}${active ? '.active' : ''}${unread ? '.unread' : ''}`,
     { type: 'button', title, 'aria-current': active ? 'page' : null, onclick: () => emit('navigate', key) },
     lead,
     h('span.nav-label', label),
@@ -72,6 +76,22 @@ export function whoAmI() {
   return state.me.kind ? `This ${isPhoneKind(state.me.kind) ? 'phone' : 'computer'}` : 'You';
 }
 
+/** The Orders entry that is open: a list (also while one of its requests or the form is open) or an admin page. */
+function openOrdersPage() {
+  const key = state.current;
+  if (key.startsWith('req:')) return currentList();
+  if (!isOrdersKey(key)) return null;
+  const page = key.split('/')[1];
+  return !page || page === 'new' || page === 'edit' ? currentList() : page;
+}
+
+function showAllPeople(all) {
+  allPeople = all;
+  prefs.set('people.all', all ? '1' : '0');
+  if (!all) filter.value = '';
+  renderSidebar();
+}
+
 export function renderSidebar() {
   setChildren(
     $('btn-me'),
@@ -84,45 +104,65 @@ export function renderSidebar() {
   const rooms = sortedRooms();
   const everyone = people();
   const query = filter.value.trim().toLowerCase();
-  const shown = query ? everyone.filter((d) => d.name.toLowerCase().includes(query)) : everyone;
   const online = everyone.filter((d) => d.online).length;
   const hadFocus = document.activeElement === filter;
-  const count = ordersBadge();
+  const open = openOrdersPage();
+
+  // Chat keeps to a few people: anyone with something unread, then whoever is online or recent.
+  const expanded = allPeople || Boolean(query);
+  const shown = query
+    ? everyone.filter((d) => d.name.toLowerCase().includes(query))
+    : expanded
+      ? everyone
+      : everyone.filter((d, index) => index < PEOPLE_SHOWN || unreadOf(`dm:${d.id}`) || state.current === `dm:${d.id}`);
+  const more = everyone.length > PEOPLE_SHOWN && (expanded || shown.length < everyone.length);
 
   setChildren(
     nav,
-    navItem({ key: 'office', lead: h('span.nav-icon', icon('board')), label: 'Office board' }),
-    navItem({
-      key: 'orders',
-      lead: h('span.nav-icon', icon('box')),
-      label: 'Orders',
-      count,
-      active: isOrdersKey(state.current),
-    }),
-
-    h(
-      'div.nav-title',
-      h('span', 'Rooms'),
-      h('button.icon-btn.small', { type: 'button', title: 'New room', 'aria-label': 'New room', onclick: newRoomDialog }, icon('plus')),
+    h('div.nav-title', h('span', 'Orders')),
+    ORDER_LISTS.filter((list) => list.show()).map((list) =>
+      navItem({
+        key: `orders/${list.key}`,
+        lead: h('span.nav-icon', icon(list.icon)),
+        label: list.title,
+        count: listCount(list.key),
+        active: open === list.key,
+      }),
     ),
-    rooms.length
-      ? rooms.map((room) =>
+    state.staff?.admin
+      ? SIDEBAR_PAGES.map((page) =>
           navItem({
-            key: `room:${room.id}`,
-            lead: roomIcon(room),
-            label: room.name,
-            title: room.locked && !room.joined ? 'Locked. Needs a PIN' : null,
-            trailing: roomTrailing(room),
+            key: `orders/${page.key}`,
+            lead: h('span.nav-icon', icon(page.icon)),
+            label: page.title,
+            count: 0,
+            active: open === page.key,
           }),
         )
-      : h('p.nav-empty', 'No rooms yet. Make one for your team with +.'),
+      : null,
 
-    h('div.nav-title', h('span', everyone.length ? `People · ${online} online` : 'People')),
-    everyone.length >= FILTER_FROM || query ? filter : null,
+    h(
+      'div.nav-title.chat-title',
+      h('span', 'Chat', online ? h('span.nav-note', ` · ${online} online`) : null),
+      h('button.icon-btn.small', { type: 'button', title: 'New room', 'aria-label': 'New room', onclick: newRoomDialog }, icon('plus')),
+    ),
+    navItem({ key: 'office', quiet: true, lead: h('span.nav-icon', icon('board')), label: 'Office board' }),
+    rooms.map((room) =>
+      navItem({
+        key: `room:${room.id}`,
+        quiet: true,
+        lead: roomIcon(room),
+        label: room.name,
+        title: room.locked && !room.joined ? 'Locked. Needs a PIN' : null,
+        trailing: roomTrailing(room),
+      }),
+    ),
+    (allPeople && everyone.length >= FILTER_FROM) || query ? filter : null,
     shown.length
       ? shown.map((person) =>
           navItem({
             key: `dm:${person.id}`,
+            quiet: true,
             lead: avatar(person, { dot: true }),
             label: person.name,
             title: personTitle(person),
@@ -135,6 +175,13 @@ export function renderSidebar() {
             'Nobody else is here yet. Colleagues appear when they open Pigeon. ',
             h('button.link-btn', { type: 'button', onclick: phoneDialog }, 'Show the address'),
           ),
+    more
+      ? h(
+          'button.nav-more',
+          { type: 'button', 'aria-expanded': String(expanded), onclick: () => showAllPeople(!expanded) },
+          expanded ? 'Show fewer people' : `Show all ${everyone.length} people`,
+        )
+      : null,
   );
   if (hadFocus) filter.focus();
   renderTabbar();
@@ -143,7 +190,7 @@ export function renderSidebar() {
 // ---------------------------------------------------------------- phones
 
 /** Unread items in the office board, rooms and people (requests count under Orders). */
-function shareUnread() {
+function chatUnread() {
   let total = 0;
   for (const [key, channel] of state.channels) {
     if (!key.startsWith('req:') && channelInfo(key)) total += channel.unread;
@@ -161,19 +208,19 @@ export function renderTabbar() {
       h('span.tab-icon', ic, count ? h('span.badge', count > 99 ? '99+' : String(count)) : null),
       h('span.tab-label', label),
     );
-  const shareCount = shareUnread();
+  const chatCount = chatUnread();
   const ordersCount = ordersBadge();
   setChildren(
     bar,
-    tab('Share', icon('board'), !inOrders, shareCount, () => emit('navigate', state.lastShare ?? 'office'),
-      shareCount ? `Share, ${shareCount} unread` : null),
     tab('Orders', icon('box'), inOrders, ordersCount, () => emit('navigate', 'orders'),
       ordersCount ? `Orders, ${ordersCount} need attention` : null),
+    tab('Chat', icon('chat'), !inOrders, chatCount, () => emit('navigate', channelInfo(state.lastChat) ? state.lastChat : 'office'),
+      chatCount ? `Chat, ${chatCount} unread` : null),
     tab('Me', avatar(state.me), false, 0, (event) => openMeMenu(event.currentTarget), `Me: ${state.me.name}`),
   );
 }
 
-/** On a phone, the list of places opens from the title of the board, room or person. */
+/** On a phone, the list of chat places opens from the title of the board, room or person. */
 export function openPlaces(anchor) {
   const everyone = people();
   const online = everyone.filter((d) => d.online).length;
@@ -207,7 +254,7 @@ export function openPlaces(anchor) {
       })),
       everyone.length ? null : { label: 'Show the address for other devices', icon: 'qr', onSelect: phoneDialog },
     ],
-    { label: 'Places' },
+    { label: 'Chat' },
   );
 }
 
@@ -258,6 +305,8 @@ export function openMeMenu(anchor) {
 
 export function initSidebar() {
   $('brand-name').textContent = state.app.name;
+  setChildren($('btn-new'), icon('plus'), h('span', 'New request'));
+  $('btn-new').addEventListener('click', () => emit('navigate', 'orders/new'));
   $('btn-me').addEventListener('click', (event) => openMeMenu(event.currentTarget));
   renderSidebar();
 }

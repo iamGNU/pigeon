@@ -70,7 +70,7 @@
       "category": "Office",
       "icon": "build/icons",
       "maintainer": "Pigeon",
-      "synopsis": "Files and purchase requests for the office",
+      "synopsis": "Purchase requests and chat for the office",
       "syncDesktopName": true,
       "executableName": "pigeon"
     }

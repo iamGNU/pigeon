@@ -6,12 +6,13 @@ export const state = {
   rooms: new Map(), // id -> { id, name, locked, joined, mine, createdAt }
   channels: new Map(), // key -> { unread, lastSeq, lastAt }
   feeds: new Map(), // key -> { items: [], hasMore, loaded }
-  current: 'office', // "office", "room:<id>", "dm:<device id>", "req:<request id>" or "orders/…"
-  lastShare: 'office', // the board, room or person last open, for the phone's Share tab
+  current: 'orders', // "orders/…", "req:<request id>", "office", "room:<id>" or "dm:<device id>"
+  lastChat: 'office', // the board, room or person last open, for the phone's Chat tab
   outgoing: [], // uploads in progress
 
   // The order tracker
   requests: new Map(), // id -> request: every open one this device may see, plus any opened
+  ordersList: null, // "mine", "approve" or "buy": the list of requests last looked at
   staff: null, // { id, name, approver, admin } while signed in as an approver or admin
   roster: [], // everyone who is an approver or admin
   person: null, // { id, devices }: devices linked together count as one requester

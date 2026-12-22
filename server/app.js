@@ -917,7 +917,7 @@ export function createApp(overrides = {}) {
       JSON.stringify({
         name: config.appName,
         short_name: config.appName.slice(0, 12),
-        description: 'Files and purchase requests for the office',
+        description: 'Purchase requests and chat for the office',
         start_url: '/',
         scope: '/',
         display: 'browser',

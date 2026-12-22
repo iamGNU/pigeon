@@ -364,7 +364,7 @@ function linuxAutostart(enabled) {
       '[Desktop Entry]',
       'Type=Application',
       'Name=Pigeon',
-      'Comment=Files and purchase requests for the office',
+      'Comment=Purchase requests and chat for the office',
       `Exec=${quoted}${flags} --hidden`,
       'Terminal=false',
       'X-GNOME-Autostart-enabled=true',

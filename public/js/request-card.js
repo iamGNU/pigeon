@@ -8,7 +8,7 @@ import { formDialog } from './dialogs.js';
 import { toast } from './toast.js';
 import { openMenu } from './menu.js';
 import {
-  money, quantityText, formatDate, tone, milestones, ACTION_LABELS, mainAction, upsertRequest,
+  money, quantityText, formatDate, tone, progressOf, ACTION_LABELS, mainAction, upsertRequest,
 } from './orders-data.js';
 
 const cards = new Map(); // request id -> { el, version, historyOpen }
@@ -37,10 +37,7 @@ export function kindIcon(request) {
 }
 
 function progress(request) {
-  const { names, reached } = milestones(request);
-  const stopped = ['rejected', 'cancelled'].includes(request.status);
-  const trouble = request.status === 'problem' || request.status === 'on_hold';
-  const finished = request.status === 'received';
+  const { names, reached, finished, stopped, trouble } = progressOf(request);
   return h(
     `ol.steps${stopped ? '.stopped' : ''}`,
     { 'aria-label': `Progress: ${request.statusLabel}` },

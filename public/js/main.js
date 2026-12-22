@@ -106,15 +106,15 @@ async function loadOlder() {
 
 // -------------------------------------------------------------- navigation
 
-/** Shows a channel. The address bar's #... part is the source of truth; see route(). */
+/** Shows a chat place or a request. The address bar's #... part is the source of truth; see route(). */
 async function openChannel(key) {
   if (!channelInfo(key)) key = 'office';
   state.current = key;
   missed = 0;
   const info = channelInfo(key);
   const locked = info.type === 'room' && !info.room.joined;
-  if (info.type !== 'request') state.lastShare = key;
-  setView(info.type === 'request' ? 'request' : 'share');
+  if (info.type !== 'request') state.lastChat = key;
+  setView(info.type === 'request' ? 'request' : 'chat');
   closeMenu();
   syncListPane(key);
 
@@ -153,8 +153,8 @@ function openOrders(key) {
   $('composer').hidden = true;
   $('btn-jump').hidden = true;
   $('orders').hidden = false;
-  renderSidebar();
   showOrders(key);
+  renderSidebar(); // after showOrders: it marks the list that is open
 }
 
 /** A request that is not in memory (a finished one, or one opened from a link). */
@@ -186,7 +186,7 @@ async function route() {
       return route();
     }
   }
-  if (!key) return openChannel(channelInfo(state.lastShare) ? state.lastShare : 'office');
+  if (!key) return openOrders('orders'); // Pigeon opens on the requests
   if (!channelInfo(key)) {
     history.replaceState(null, '', location.pathname);
     return route();
@@ -264,7 +264,7 @@ function leaveIfCurrent(key, message) {
   dropChannel(key);
   if (state.current === key) {
     toast({ title: message });
-    history.replaceState(null, '', location.pathname);
+    history.replaceState(null, '', `${location.pathname}#office`); // stay in chat
     route();
   } else {
     renderSidebar();

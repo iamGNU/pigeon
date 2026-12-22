@@ -22,12 +22,13 @@
   </div>
 
   <div class="app" id="app" hidden>
-    <aside class="sidebar" id="sidebar" aria-label="Places">
+    <aside class="sidebar" id="sidebar" aria-label="Orders and chat">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name" id="brand-name">Pigeon</span>
       </div>
-      <nav class="nav" id="nav" aria-label="Places to share"></nav>
+      <button class="btn primary new-request" id="btn-new" type="button"></button>
+      <nav class="nav" id="nav" aria-label="Orders and chat"></nav>
       <button class="me" id="btn-me" type="button" aria-haspopup="menu"></button>
     </aside>
 
@@ -37,13 +38,13 @@
       <header class="main-head" id="main-head"></header>
       <div class="banner" id="banner" role="status" hidden></div>
       <div class="tip-slot" id="tip-slot"></div>
-      <section class="feed" id="feed" tabindex="-1" aria-label="Shared items">
+      <section class="feed" id="feed" tabindex="-1" aria-label="Messages and files" hidden>
         <div class="feed-inner" id="feed-inner"></div>
       </section>
       <button class="jump" id="btn-jump" type="button" hidden></button>
       <section class="locked" id="locked" hidden></section>
-      <section class="orders" id="orders" aria-label="Orders" hidden></section>
-      <footer class="composer" id="composer">
+      <section class="orders" id="orders" aria-label="Orders"></section>
+      <footer class="composer" id="composer" hidden>
         <div class="composer-inner">
           <div class="staged" id="staged" hidden></div>
           <div class="composer-row">

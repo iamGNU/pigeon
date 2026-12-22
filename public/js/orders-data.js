@@ -29,6 +29,47 @@ export function dropRequest(id) {
   emit('requests');
 }
 
+/** The lists of requests. Everyone has their own; approvers and admins get one for their work. */
+export const ORDER_LISTS = [
+  { key: 'mine', label: 'Mine', title: 'My requests', icon: 'box', show: () => true },
+  { key: 'approve', label: 'To approve', title: 'To approve', icon: 'check', show: () => Boolean(state.staff?.approver) },
+  { key: 'buy', label: 'To order', title: 'To order', icon: 'bag', show: () => Boolean(state.staff?.admin) },
+];
+
+/** The admin's pages beside the lists. */
+export const ADMIN_PAGES = [
+  { key: 'spending', title: 'Spending', icon: 'chart' },
+  { key: 'log', title: 'Log', icon: 'list' },
+  { key: 'team', title: 'Approvers and admins', icon: 'users' },
+];
+
+const isAdmin = () => Boolean(state.staff?.admin);
+
+/** Every Orders page this device may open. */
+export const orderPages = () => [...ORDER_LISTS, ...ADMIN_PAGES.map((page) => ({ ...page, show: isAdmin }))];
+
+/** The list a role works from: admins order, approvers approve, everyone else follows their own. */
+export function defaultList() {
+  if (state.staff?.admin) return 'buy';
+  if (state.staff?.approver) return 'approve';
+  return 'mine';
+}
+
+/** The list last looked at, if this device may still use it. */
+export function currentList() {
+  const list = ORDER_LISTS.find((l) => l.key === state.ordersList);
+  return list?.show() ? list.key : defaultList();
+}
+
+/** How many requests in a list wait for this device. */
+export function listCount(key) {
+  const list = [...state.requests.values()];
+  if (key === 'mine') return list.filter((r) => r.roles.owner && (needsMe(r) || unreadOf(`req:${r.id}`))).length;
+  if (key === 'approve') return list.filter((r) => r.roles.approver && r.status === 'pending').length;
+  if (key === 'buy') return list.filter((r) => r.roles.admin && (r.status === 'approved' || r.status === 'problem')).length;
+  return 0;
+}
+
 /** Is the next step on this request this device's to take? */
 export function needsMe(request) {
   const { actions, roles, status } = request;
@@ -108,6 +149,16 @@ export function milestones(request) {
   if (request.status === 'on_hold') reached = index[request.hold?.from] ?? 1;
   if (request.status === 'cancelled') reached = request.purchase ? 2 : request.approvedAt ? 1 : 0;
   return { names, reached: reached ?? 0 };
+}
+
+/** How far a request got and whether it is stuck, for the progress line on its card and in the lists. */
+export function progressOf(request) {
+  return {
+    ...milestones(request),
+    finished: request.status === 'received',
+    stopped: request.status === 'rejected' || request.status === 'cancelled',
+    trouble: request.status === 'problem' || request.status === 'on_hold',
+  };
 }
 
 /** Steps people take, as button labels. */
