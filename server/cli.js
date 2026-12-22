@@ -111,7 +111,7 @@ if (command === 'get-desktop') {
       console.log(`  removed the older ${name}`);
     }
   }
-  console.log('People can now install it from Pigeon: Settings, Get the desktop app.');
+  console.log('People can now install it from Pigeon: their name at the bottom left, then Get the desktop app.');
   process.exit(0);
 }
 
