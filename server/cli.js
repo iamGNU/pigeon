@@ -17,7 +17,8 @@ Pigeon admin tool. The server must be running.
   npm run admin -- purge <days>       Delete everything older than <days> days
   npm run admin -- rooms              List team rooms
   npm run admin -- delete-room <id>   Delete a room and everything in it
-  npm run admin -- people             List everyone the server remembers
+  npm run admin -- people             List everyone the server remembers, and whether
+                                      they use the desktop app or a browser
   npm run admin -- delete-person <id> Forget a person and their private conversations
 
 Order tracker:
@@ -33,7 +34,7 @@ Order tracker:
 
 Desktop app:
   npm run admin -- get-desktop                    Download the latest installers from GitHub, so
-                                                  Pigeon offers them under Settings
+                                                  Pigeon offers them under "Get the desktop app"
 `;
 
 const config = loadConfig();
@@ -144,6 +145,10 @@ async function call(method, route, body) {
 
 const when = (ms) => new Date(ms).toLocaleString();
 
+/** Where a person last opened Pigeon: the desktop app (with its version) or a browser. */
+const openedIn = (p) =>
+  p.app === 'desktop' ? `desktop app ${p.appVersion}` : p.app === 'browser' ? 'browser' : 'not known yet';
+
 function table(rows, columns) {
   if (rows.length === 0) return console.log('Nothing to show.');
   const widths = columns.map((col) =>
@@ -227,6 +232,7 @@ switch (command) {
       { title: 'ID', value: (p) => p.id },
       { title: 'Name', value: (p) => p.name },
       { title: 'Device', value: (p) => p.kind },
+      { title: 'Opens Pigeon in', value: openedIn },
       { title: 'Online', value: (p) => (p.online ? 'yes' : 'no') },
       { title: 'First visit', value: (p) => when(p.createdAt) },
       { title: 'Last seen', value: (p) => when(p.lastSeen) },

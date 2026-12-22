@@ -732,6 +732,39 @@ test('the admin can list people and remove one, with their private files', async
   assert.equal(again.status, 404);
 });
 
+test('the admin list shows who uses the desktop app, and its version', async () => {
+  const headers = { 'x-admin-token': fs.readFileSync(path.join(dataDir, 'admin-token'), 'utf8') };
+  const APP_UA =
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Pigeon/1.0.2 Chrome/140.0.7339.249 Electron/45.8.2 Safari/537.36';
+  const BROWSER_UA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const boot = async (client, ua) => {
+    const { status, body } = await client.call('POST', '/api/bootstrap', { headers: { 'user-agent': ua } });
+    assert.equal(status, 200);
+    client.me = body.me;
+  };
+  const [app, browser] = [new Client(), new Client()];
+  await boot(app, APP_UA);
+  await boot(browser, BROWSER_UA);
+  const list = async () => (await (await fetch(`${base}/api/admin/people`, { headers })).json()).people;
+  let people = await list();
+  const find = (client) => people.find((p) => p.id === client.me.id);
+  assert.deepEqual([find(app).app, find(app).appVersion], ['desktop', '1.0.2']);
+  assert.deepEqual([find(browser).app, find(browser).appVersion], ['browser', null]);
+
+  // An updated app reports its new version the next time it opens Pigeon.
+  await boot(app, APP_UA.replace('Pigeon/1.0.2', 'Pigeon/1.1.0'));
+  people = await list();
+  assert.equal(find(app).appVersion, '1.1.0');
+  assert.equal(instance.store.devices.get(app.me.id).app, 'desktop', 'kept with the device');
+
+  // Another Electron app is not Pigeon's.
+  const other = new Client();
+  await boot(other, APP_UA.replace('Pigeon/1.0.2 ', 'Slack/4.41.0 '));
+  people = await list();
+  assert.equal(find(other).app, 'browser');
+});
+
 test('the page is served with a policy that blocks outside content', async () => {
   const res = await fetch(`${base}/`);
   assert.equal(res.status, 200);

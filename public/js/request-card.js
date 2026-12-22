@@ -1,10 +1,12 @@
 // The card at the top of a purchase request's thread: what is wanted, how far
 // it got, the buttons for the next steps, and the full history.
-import { h, formatFull, timeAgo, linkify, isCoarse } from './util.js';
+import { h, formatFull, timeAgo, linkify, isCoarse, copyText } from './util.js';
 import { icon } from './icons.js';
 import { state, emit } from './state.js';
 import { api } from './api.js';
 import { formDialog } from './dialogs.js';
+import { toast } from './toast.js';
+import { openMenu } from './menu.js';
 import {
   money, quantityText, formatDate, tone, milestones, ACTION_LABELS, mainAction, upsertRequest,
 } from './orders-data.js';
@@ -38,21 +40,26 @@ function progress(request) {
   const { names, reached } = milestones(request);
   const stopped = ['rejected', 'cancelled'].includes(request.status);
   const trouble = request.status === 'problem' || request.status === 'on_hold';
+  const finished = request.status === 'received';
   return h(
     `ol.steps${stopped ? '.stopped' : ''}`,
-    names.map((name, index) =>
-      h(
-        `li${index < reached || (index === reached && request.status === 'received') ? '.done' : ''}${index === reached && request.status !== 'received' ? `.now${trouble || stopped ? '.trouble' : ''}` : ''}`,
-        h('span.step-dot', index < reached || request.status === 'received' ? icon('check') : null),
+    { 'aria-label': `Progress: ${request.statusLabel}` },
+    names.map((name, index) => {
+      const done = index < reached || (index === reached && finished);
+      const now = index === reached && !finished;
+      return h(
+        `li${done ? '.done' : ''}${now ? `.now${trouble || stopped ? '.trouble' : ''}` : ''}`,
+        { 'aria-current': now ? 'step' : null },
+        h('span.step-bar'),
         h('span.step-name', name),
-      ),
-    ),
+      );
+    }),
   );
 }
 
 function row(label, value) {
   if (value === null || value === undefined || value === '') return null;
-  return [h('dt', label), h('dd', value)];
+  return h('div.fact', h('dt', label), h('dd', value));
 }
 
 function externalLink(url, text = url) {
@@ -72,13 +79,11 @@ function details(request) {
   const wanted = h(
     'dl.facts',
     row('Quantity', quantityText(request)),
-    row('Department', request.department),
-    row('Needed by', request.neededBy ? `${formatDate(request.neededBy)}${request.urgent ? ' · urgent' : ''}` : request.urgent ? 'Urgent' : null),
     row('Estimated price', request.estPrice !== null ? money(request.estPrice) : null),
-    row('Link', request.link ? externalLink(request.link, hostOf(request.link)) : null),
-    row('Suggested shop', request.shop || null),
+    row('Needed by', request.neededBy ? `${formatDate(request.neededBy)}${request.urgent ? ' · urgent' : ''}` : request.urgent ? 'Urgent' : null),
+    row('Where to buy', request.link ? externalLink(request.link, hostOf(request.link)) : request.shop || null),
     row('Approver', `${request.approver.name}${request.approver.active ? '' : ' (no longer an approver)'}`),
-    row('Requested by', `${request.requester.name} · ${formatFull(request.createdAt)}`),
+    row('Department', request.department),
   );
   const blocks = [wanted];
   if (request.specs) blocks.push(h('div.fact-block', h('div.fact-label', 'Details'), h('div.fact-text', linkify(request.specs))));
@@ -127,27 +132,61 @@ function callout(request) {
   );
 }
 
-function actionBar(request) {
+const DANGER = new Set(['reject', 'cancel', 'withdraw', 'problem']);
+
+/** The one next step as a button; every other step, the history and the link in a menu. */
+function actionButtons(request, entry) {
   const main = mainAction(request);
-  const buttons = [];
-  for (const action of request.actions) {
-    const primary = action === main;
-    const danger = action === 'reject' || action === 'cancel';
-    buttons.push(
-      h(
-        `button.btn${primary ? '.primary' : ''}${danger ? '.danger-text' : ''}`,
-        { type: 'button', onclick: () => runAction(request, action) },
-        ACTION_LABELS[action] ?? action,
-      ),
-    );
-  }
-  if (!buttons.length) {
-    const waiting = whoIsNext(request);
-    return waiting ? h('div.next-up', icon('clock'), waiting) : null;
-  }
-  // The main step first.
-  buttons.sort((a, b) => Number(b.classList.contains('primary')) - Number(a.classList.contains('primary')));
-  return h('div.actions', buttons);
+  const others = request.actions.filter((action) => action !== main);
+  const link = `${location.origin}${location.pathname}#req:${request.id}`;
+  // Built when opened, so "Show history" or "Hide history" is right.
+  const choices = () => [
+    ...others.map((action) => ({
+      label: ACTION_LABELS[action] ?? action,
+      danger: DANGER.has(action),
+      onSelect: () => runAction(request, action),
+    })),
+    others.length && '-',
+    {
+      label: entry.historyOpen ? 'Hide history' : 'Show history',
+      icon: 'clock',
+      onSelect: () => {
+        entry.historyOpen = !entry.historyOpen;
+        entry.toggleHistory?.();
+      },
+    },
+    {
+      label: 'Copy link',
+      icon: 'link',
+      onSelect: async () => {
+        const ok = await copyText(link);
+        toast({ title: ok ? 'Link copied' : 'Could not copy', kind: ok ? 'info' : 'error', timeout: 2000 });
+      },
+    },
+  ];
+  return [
+    main
+      ? h('button.btn.primary.main-step', { type: 'button', onclick: () => runAction(request, main) }, ACTION_LABELS[main] ?? main)
+      : null,
+    h(
+      'button.icon-btn.outline',
+      {
+        type: 'button',
+        title: 'More',
+        'aria-label': 'More actions',
+        'aria-haspopup': 'menu',
+        onclick: (event) => openMenu(event.currentTarget, choices(), { label: `Request #${request.number}`, align: 'end' }),
+      },
+      icon('more'),
+    ),
+  ];
+}
+
+/** For people with nothing to do: who the request is waiting for. */
+function nextUp(request) {
+  if (mainAction(request)) return null;
+  const waiting = whoIsNext(request);
+  return waiting ? h('div.next-up', icon('clock'), waiting) : null;
 }
 
 /** For people with nothing to do: who the request is waiting for. */
@@ -176,19 +215,15 @@ function whoIsNext(request) {
 
 function historyBlock(request, entry) {
   const body = h('div.history-body');
-  const toggle = h(
-    'button.show-all',
-    {
-      type: 'button',
-      onclick: async () => {
-        entry.historyOpen = !entry.historyOpen;
-        await fillHistory(request, body, toggle, entry);
-      },
-    },
-    'Show history',
-  );
-  if (entry.historyOpen) fillHistory(request, body, toggle, entry);
-  return h('div.history', toggle, body);
+  const title = h('div.fact-label', 'History');
+  const block = h('div.history', { hidden: !entry.historyOpen }, title, body);
+  entry.toggleHistory = () => {
+    block.hidden = !entry.historyOpen;
+    fillHistory(request, body, entry);
+    if (entry.historyOpen) block.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  if (entry.historyOpen) fillHistory(request, body, entry);
+  return block;
 }
 
 /** " · on Anita's phone", when the device has a name of its own. */
@@ -201,8 +236,7 @@ export function describeValue(value) {
   return String(value);
 }
 
-async function fillHistory(request, body, toggle, entry) {
-  toggle.textContent = entry.historyOpen ? 'Hide history' : 'Show history';
+async function fillHistory(request, body, entry) {
   if (!entry.historyOpen) return body.replaceChildren();
   if (!body.firstChild) body.replaceChildren(h('p.muted', 'Loading…'));
   let entries;
@@ -253,24 +287,32 @@ export function requestCard(request) {
   let entry = cards.get(request.id);
   if (entry?.version === version) return entry.el;
   entry = { version, historyOpen: entry?.historyOpen ?? false, el: null };
+  const asked = request.roles.owner ? 'Asked by you' : `Asked by ${request.requester.name}`;
   entry.el = h(
     'section.req-card',
     h(
+      'div.req-top',
+      h('span.req-num', `#${request.number}`),
+      statusChip(request),
+      request.urgent ? h('span.urgent-chip', 'Urgent') : null,
+      h('span.spacer'),
+      actionButtons(request, entry),
+    ),
+    h(
       'div.req-card-head',
-      requestBadge(request, { large: true }),
+      request.image ? requestBadge(request, { large: true }) : null,
       h(
         'div.req-card-title',
         h('h2', request.title),
-        h('div.muted', `#${request.number} · ${request.kind === 'online' ? 'Online' : 'Local market'}${request.urgent ? ' · ' : ''}`, request.urgent ? h('b.urgent', 'Urgent') : null),
+        h('div.muted', `${asked} · ${request.department} · ${formatFull(request.createdAt)} · ${request.kind === 'online' ? 'online' : 'local market'}`),
       ),
-      statusChip(request),
     ),
     progress(request),
     callout(request),
-    actionBar(request),
+    nextUp(request),
     h('div.req-facts', details(request)),
     historyBlock(request, entry),
-    h('div.thread-title', icon('list'), 'Comments and files'),
+    h('div.thread-title', 'Comments'),
   );
   cards.set(request.id, entry);
   return entry.el;

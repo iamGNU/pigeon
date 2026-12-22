@@ -1,7 +1,7 @@
 {
   "name": "pigeon-desktop",
   "productName": "Pigeon",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Pigeon on the desktop: notifications, an unread count, a tray icon and start on login",
   "main": "main.js",
   "private": true,
@@ -68,6 +68,7 @@
         "deb"
       ],
       "category": "Office",
+      "icon": "build/icons",
       "maintainer": "Pigeon",
       "synopsis": "Files and purchase requests for the office",
       "syncDesktopName": true,

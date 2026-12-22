@@ -201,7 +201,7 @@ export async function linkDeviceDialog() {
     title: 'Link another device',
     body: h(
       'div.qr',
-      h('p', 'Scan this with the phone camera on your other device, or open Pigeon there and type the code under Settings, Link to my other device.'),
+      h('p', 'Scan this with the camera of your other device. Or open Pigeon there, tap your name, choose My devices, then Enter a code.'),
       h('img', { src: `/api/qr.svg?u=${encodeURIComponent(url)}`, alt: 'QR code to link a device', width: 220, height: 220 }),
       h('div.link-code', data.code.replace(/(\d{3})(\d{3})/, '$1 $2')),
       left,

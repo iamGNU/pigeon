@@ -1,4 +1,4 @@
-import { $, h, isNarrow } from './util.js';
+import { $, h, NARROW, WIDE } from './util.js';
 import { state, on, emit, channelInfo, dropChannel } from './state.js';
 import { api } from './api.js';
 import { toast, toastError } from './toast.js';
@@ -8,9 +8,10 @@ import { initSidebar, renderSidebar } from './sidebar.js';
 import { initComposer, updateComposer, hasDraft } from './composer.js';
 import { sending } from './uploads.js';
 import { renameDialog } from './dialogs.js';
-import { desktopAppDialog, homeScreenDialog } from './apps.js';
+import { desktopAppDialog, homeScreenDialog, homeScreenTip } from './apps.js';
 import { applyOrders, upsertRequest, dropRequest } from './orders-data.js';
-import { showOrders, refreshOrders, isOrdersRoute, resetOrdersCache } from './orders.js';
+import { showOrders, refreshOrders, isOrdersRoute, resetOrdersCache, syncListPane } from './orders.js';
+import { closeMenu } from './menu.js';
 import { forgetSpending } from './spending.js';
 import {
   claimLinkToken, signInDialog, signOut, changePinDialog, linkedDevicesDialog, enterLinkCodeDialog,
@@ -38,11 +39,14 @@ function applySnapshot(data) {
   applyOrders(data.orders);
 }
 
-const feedShowing = () => !isNarrow() || document.body.classList.contains('show-feed');
-
 /** Is this channel on screen, in a window the person is using? */
 const onScreen = (key) =>
-  key === state.current && document.visibilityState === 'visible' && document.hasFocus() && feedShowing();
+  key === state.current && document.visibilityState === 'visible' && document.hasFocus();
+
+/** What kind of screen is showing, for the styles (phones hide the tabs inside a request or form). */
+function setView(view) {
+  document.body.dataset.view = view;
+}
 
 /** Is the person looking at this channel's newest items right now? */
 const watching = (key) => onScreen(key) && isPinned();
@@ -109,6 +113,10 @@ async function openChannel(key) {
   missed = 0;
   const info = channelInfo(key);
   const locked = info.type === 'room' && !info.room.joined;
+  if (info.type !== 'request') state.lastShare = key;
+  setView(info.type === 'request' ? 'request' : 'share');
+  closeMenu();
+  syncListPane(key);
 
   renderSidebar();
   renderHeader();
@@ -137,6 +145,9 @@ async function openChannel(key) {
 function openOrders(key) {
   state.current = key;
   missed = 0;
+  const tab = key.split('/')[1] ?? '';
+  setView(tab === 'new' || tab === 'edit' ? 'form' : 'orders');
+  closeMenu();
   $('feed').hidden = true;
   $('locked').hidden = true;
   $('composer').hidden = true;
@@ -165,10 +176,7 @@ async function route() {
     await claimLinkToken(key.slice(5));
     return route();
   }
-  if (isOrdersRoute(key)) {
-    document.body.classList.add('show-feed');
-    return openOrders(key);
-  }
+  if (isOrdersRoute(key)) return openOrders(key);
   if (key.startsWith('req:') && !channelInfo(key)) {
     const found = await fetchRequest(key.slice(4));
     if (decodeURIComponent(location.hash.slice(1)) !== key) return; // moved on while loading
@@ -178,30 +186,17 @@ async function route() {
       return route();
     }
   }
-  if (!key) {
-    // No channel in the address: phones show the list, computers the Office board.
-    document.body.classList.remove('show-feed');
-    return openChannel(isNarrow() ? state.current : 'office');
-  }
+  if (!key) return openChannel(channelInfo(state.lastShare) ? state.lastShare : 'office');
   if (!channelInfo(key)) {
     history.replaceState(null, '', location.pathname);
     return route();
   }
-  document.body.classList.add('show-feed');
   return openChannel(key);
 }
 
 function navigate(key) {
-  if (decodeURIComponent(location.hash.slice(1)) === key) {
-    document.body.classList.add('show-feed');
-    return route();
-  }
+  if (decodeURIComponent(location.hash.slice(1)) === key) return route();
   location.hash = key; // triggers route()
-}
-
-function showList() {
-  history.pushState(null, '', location.pathname);
-  route();
 }
 
 // ------------------------------------------------------------------ events
@@ -383,6 +378,7 @@ function refreshRequestViews() {
       toast({ title: 'You can no longer see that request.' });
       return navigate('orders');
     }
+    syncListPane(key);
     renderHeader();
     updateComposer();
     renderFeed('keep');
@@ -393,8 +389,6 @@ function refreshRequestViews() {
 
 function wire() {
   on('navigate', navigate);
-  on('show-list', showList);
-  on('show-feed', () => document.body.classList.add('show-feed'));
   on('reopen', route);
   on('load-older', loadOlder);
   on('seen', markRead);
@@ -427,9 +421,16 @@ function wire() {
   window.addEventListener('hashchange', route);
   window.addEventListener('focus', markRead);
   document.addEventListener('visibilitychange', markRead);
-  window.matchMedia('(max-width: 760px)').addEventListener('change', () => {
-    updateComposer();
-    route();
+  // Phone, computer, or wide enough for the request list beside a request: redraw for the new size.
+  for (const query of [NARROW, WIDE]) {
+    window.matchMedia(query).addEventListener('change', () => {
+      updateComposer();
+      route();
+    });
+  }
+  // On a phone the title shows a dot when other places have something new.
+  on('unread', () => {
+    if (!isOrdersRoute(state.current) && !state.current.startsWith('req:')) renderHeader();
   });
   window.addEventListener('beforeunload', (event) => {
     if (sending() || hasDraft()) {
@@ -461,6 +462,8 @@ async function start() {
   initNotify();
   initSidebar();
   initComposer();
+  const tip = homeScreenTip(() => $('tip-slot').replaceChildren());
+  if (tip) $('tip-slot').append(tip);
   splash.remove();
   $('app').hidden = false;
   await route();

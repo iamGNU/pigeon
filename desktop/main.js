@@ -139,7 +139,7 @@ function createWindow(startHidden) {
     show: false,
     title: 'Pigeon',
     icon: isLinux ? asset('icon.png') : undefined, // Windows and macOS use the app's own icon
-    backgroundColor: dark ? '#0e1116' : '#f4f5f7',
+    backgroundColor: dark ? '#111414' : '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

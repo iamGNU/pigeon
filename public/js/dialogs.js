@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { state, emit } from './state.js';
 import { api } from './api.js';
 import { toast } from './toast.js';
-import { isPhone, inDesktopApp, desktopVersion } from './apps.js';
+import { inDesktopApp, desktopVersion } from './apps.js';
 
 /**
  * Opens a modal dialog and returns { dialog, close }. Esc and a click outside close it.
@@ -284,47 +284,16 @@ export function settingsDialog() {
     fields.push(h('div.field', h('span', 'When this tab is in the background'), button));
   }
 
-  // The order tracker: approvers and admins sign in; anyone can link their devices.
-  const go = (event) => () => {
-    handle.close();
-    emit(event);
-  };
-  fields.push(
-    h(
-      'div.field',
-      h('span', 'Orders'),
+  // Signing in, devices and the apps are in the menu behind your name; here only what the app is.
+  if (inDesktopApp()) {
+    fields.push(
       h(
-        'div.menu-list',
-        state.staff
-          ? [
-              h('div.muted', `Signed in as ${state.staff.name} (${[state.staff.approver && 'approver', state.staff.admin && 'admin'].filter(Boolean).join(' and ')})`),
-              h('button.btn', { type: 'button', onclick: go('staff-pin') }, 'Change my PIN'),
-              h('button.btn', { type: 'button', onclick: go('staff-signout') }, 'Sign out as approver or admin'),
-            ]
-          : h('button.btn', { type: 'button', onclick: go('staff-signin') }, 'Sign in as approver or admin'),
-        h('button.btn', { type: 'button', onclick: go('link-devices') }, 'My devices: link a phone or computer'),
-        h('button.btn', { type: 'button', onclick: go('link-enter') }, 'Link to my other device (enter a code)'),
+        'div.field',
+        h('span', 'Desktop app'),
+        h('div.muted', `You are using the desktop app${desktopVersion() ? `, version ${desktopVersion()}` : ''}. Its address and start-on-login are in its tray icon’s menu.`),
       ),
-    ),
-  );
-
-  // Pigeon as an app: on the computer, or on the phone's home screen.
-  const phone = isPhone();
-  fields.push(
-    h(
-      'div.field',
-      h('span', phone ? 'On this phone' : 'Desktop app'),
-      inDesktopApp()
-        ? h('div.muted', `You are using the desktop app${desktopVersion() ? `, version ${desktopVersion()}` : ''}. Its address and start-on-login are in its tray icon’s menu.`)
-        : phone
-          ? h('div.menu-list', h('button.btn', { type: 'button', onclick: go('home-screen') }, 'Add Pigeon to the home screen'))
-          : h(
-              'div.menu-list',
-              h('button.btn', { type: 'button', onclick: go('desktop-app') }, 'Get the desktop app'),
-              h('div.muted', 'Notifications on your computer, even with the window closed.'),
-            ),
-    ),
-  );
+    );
+  }
 
   fields.push(
     h(
@@ -332,5 +301,5 @@ export function settingsDialog() {
       `${state.app.name} ${state.app.version} · files up to ${formatBytes(state.app.maxFileSize)} each`,
     ),
   );
-  const handle = openDialog({ title: 'Settings', body: fields, footer: [] });
+  openDialog({ title: 'Settings', body: fields, footer: [] });
 }

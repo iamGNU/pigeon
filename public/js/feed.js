@@ -1,7 +1,9 @@
 import {
   $, h, avatar, formatBytes, formatClock, formatFull, formatDay, sameDay, expiryText, timeAgo,
-  plural, linkify, copyText, fileIcon, fileUrl,
+  plural, linkify, copyText, fileIcon, fileUrl, isNarrow, isWide, setChildren,
 } from './util.js';
+import { openMenu } from './menu.js';
+import { openPlaces, othersUnread } from './sidebar.js';
 import { icon } from './icons.js';
 import { state, emit, channelInfo } from './state.js';
 import { api } from './api.js';
@@ -9,7 +11,7 @@ import { toast, toastError } from './toast.js';
 import { confirmDialog } from './dialogs.js';
 import { openPreview } from './preview.js';
 import { cancelShare, retryShare, speedOf } from './uploads.js';
-import { requestCard, kindIcon } from './request-card.js';
+import { requestCard } from './request-card.js';
 
 const feedEl = $('feed');
 const inner = $('feed-inner');
@@ -44,51 +46,73 @@ export function forgetItemElements() {
 
 // ------------------------------------------------------------------ header
 
+/** "< Orders": the way back from a request, a form or an admin page. */
+export function backButton(label, onclick) {
+  return h('button.back-btn', { type: 'button', onclick }, icon('back'), h('span', label));
+}
+
 export function renderHeader() {
   const head = $('main-head');
   const info = channelInfo(state.current);
   if (!info) return;
+  head.hidden = false;
 
-  let badge;
+  if (info.type === 'request') {
+    // The request says what it is; beside the list of requests there is no header at all.
+    head.hidden = isWide();
+    head.replaceChildren(backButton('Orders', () => emit('navigate', 'orders')));
+    return;
+  }
+
   let sub;
   if (info.type === 'dm') {
     const { person } = info;
-    badge = avatar(person, { large: true, dot: true });
     sub = person.online
-      ? `Online now · ${person.kind} · only the two of you see this`
-      : `Last seen ${timeAgo(person.lastSeen)} · ${person.kind} · they get it when they open Pigeon`;
-  } else if (info.type === 'request') {
-    const { request } = info;
-    badge = kindIcon(request);
-    sub = `${request.statusLabel} · ${request.roles.owner ? 'your request' : `asked by ${request.requester.name}`} · ${request.department}`;
+      ? `Online now · only the two of you see this`
+      : `Last seen ${timeAgo(person.lastSeen)} · they get it when they open Pigeon`;
   } else if (info.type === 'room') {
-    badge = h('span.head-icon', icon(info.room.locked ? 'lock' : 'hash'));
-    sub = info.room.locked
-      ? 'Team room · only people who entered the PIN see this'
-      : 'Team room · open to everyone on this network';
+    sub = info.room.locked ? 'Room with a PIN · only people who entered it see this' : 'Room · open to everyone';
   } else {
-    badge = h('span.head-icon', icon('board'));
-    sub = 'Everyone on this network sees what is shared here';
+    sub = 'Everyone in the office sees this';
   }
 
-  const back =
-    info.type === 'request'
-      ? h('button.icon-btn.back.always', { type: 'button', title: 'All requests', 'aria-label': 'Back to all requests', onclick: () => emit('navigate', 'orders') }, icon('back'))
-      : h('button.icon-btn.back', { type: 'button', 'aria-label': 'Back to the list', onclick: () => emit('show-list') }, icon('back'));
-  head.replaceChildren(
-    back,
-    badge,
-    h('div.head-text', h('h1.head-title', info.title), h('div.head-sub', sub)),
+  // On a phone the title opens the list of places.
+  const title = isNarrow()
+    ? h(
+        'button.head-switch',
+        {
+          type: 'button',
+          'aria-haspopup': 'menu',
+          'aria-label': `${info.title}. Switch to another place`,
+          onclick: (event) => openPlaces(event.currentTarget),
+        },
+        h('h1.head-title', info.title),
+        icon('chevron-down'),
+        othersUnread() ? h('span.unread-dot', { title: 'Unread in other places' }) : null,
+      )
+    : h('h1.head-title', info.title);
+
+  setChildren(head,
+    info.type === 'dm' ? avatar(info.person, { large: true, dot: true }) : null,
+    h('div.head-text', title, h('div.head-sub', sub)),
+    info.type === 'room' && info.room.mine
+      ? h(
+          'button.icon-btn',
+          {
+            type: 'button',
+            title: 'More',
+            'aria-label': `More for ${info.title}`,
+            'aria-haspopup': 'menu',
+            onclick: (event) =>
+              openMenu(event.currentTarget, [{ label: 'Delete this room', icon: 'trash', danger: true, onSelect: () => deleteRoom(info.room) }], {
+                label: info.title,
+                align: 'end',
+              }),
+          },
+          icon('more'),
+        )
+      : null,
   );
-  if (info.type === 'room' && info.room.mine) {
-    head.append(
-      h(
-        'button.icon-btn.danger',
-        { type: 'button', title: 'Delete this room', 'aria-label': 'Delete this room', onclick: () => deleteRoom(info.room) },
-        icon('trash'),
-      ),
-    );
-  }
 }
 
 async function deleteRoom(room) {
@@ -234,12 +258,6 @@ function filesBlock(item) {
           folderName ?? plural(files.length, 'file'),
           h('small', `${folderName ? `${plural(files.length, 'file')} · ` : ''}${formatBytes(total)}`),
         ),
-        h(
-          'a.btn.small',
-          { href: `/api/items/${item.id}/zip`, download: '', title: 'Download everything as one zip file' },
-          icon('download'),
-          'Download all',
-        ),
       ),
     );
   }
@@ -296,36 +314,66 @@ async function deleteItem(item) {
   }
 }
 
+/** What can be done with an item; shown when it is pointed at, pressed or tabbed to. */
+function itemTools(item, mine) {
+  const tools = h('span.item-tools');
+  const many = item.files.length > 1;
+  if (many) {
+    tools.append(
+      h(
+        'a.tool-btn',
+        { href: `/api/items/${item.id}/zip`, download: '', title: 'Download everything as one zip file' },
+        icon('download'),
+        h('span', `All ${item.files.length}`),
+      ),
+    );
+  }
+  const choices = [
+    item.text && {
+      label: 'Copy the text',
+      icon: 'copy',
+      onSelect: async () => {
+        const ok = await copyText(item.text);
+        toast({ title: ok ? 'Copied' : 'Could not copy', kind: ok ? 'info' : 'error', timeout: 2000 });
+      },
+    },
+    item.files.length === 1 && item.files[0].preview && {
+      label: 'Open',
+      icon: 'eye',
+      onSelect: () => openPreview(item, item.files[0].id),
+    },
+    item.files.length === 1 && {
+      label: 'Download',
+      icon: 'download',
+      onSelect: () => {
+        const file = item.files[0];
+        h('a', { href: fileUrl(file, { download: true }), download: file.name }).click();
+      },
+    },
+    mine && { label: 'Delete', icon: 'trash', danger: true, onSelect: () => deleteItem(item) },
+  ].filter(Boolean);
+  if (choices.length) {
+    tools.append(
+      h(
+        'button.icon-btn.small',
+        {
+          type: 'button',
+          title: 'More',
+          'aria-label': 'More actions',
+          'aria-haspopup': 'menu',
+          onclick: (event) => openMenu(event.currentTarget, choices, { label: 'Actions', align: 'end' }),
+        },
+        icon('more'),
+      ),
+    );
+  }
+  return tools;
+}
+
 function buildItem(item) {
   const mine = item.sender === state.me.id;
   const sender = state.devices.get(item.sender) ?? { name: item.senderName || 'Someone', color: 9 };
-  const tools = h('span.item-tools');
-  if (item.text) {
-    tools.append(
-      h(
-        'button.icon-btn',
-        {
-          type: 'button',
-          title: 'Copy the text',
-          'aria-label': 'Copy the text',
-          onclick: async () => {
-            const ok = await copyText(item.text);
-            toast({ title: ok ? 'Copied' : 'Could not copy', kind: ok ? 'info' : 'error', timeout: 2000 });
-          },
-        },
-        icon('copy'),
-      ),
-    );
-  }
-  if (mine) {
-    tools.append(
-      h(
-        'button.icon-btn.danger',
-        { type: 'button', title: 'Delete', 'aria-label': 'Delete', onclick: () => deleteItem(item) },
-        icon('trash'),
-      ),
-    );
-  }
+  const tools = itemTools(item, mine);
   return h(
     'article.item',
     { dataset: { id: item.id } },
@@ -334,7 +382,7 @@ function buildItem(item) {
       'div.item-body',
       h(
         'div.item-head',
-        h('span.item-name', mine ? `${sender.name} (you)` : sender.name),
+        h('span.item-name', mine ? 'You' : sender.name),
         item.badge ? h(`span.role-tag.role-${item.badge.toLowerCase()}`, item.badge) : null,
         h('time.item-meta', { title: formatFull(item.createdAt), dateTime: new Date(item.createdAt).toISOString() }, formatClock(item.createdAt)),
         item.expiresAt ? h('span.item-meta.item-expiry', expiryText(item.expiresAt)) : null,

@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111414" media="(prefers-color-scheme: dark)">
   <title>Pigeon</title>
   <link rel="icon" id="favicon" href="/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-title" content="Pigeon">
+  <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
   <script src="/js/theme.js"></script>
 </head>
@@ -20,22 +22,21 @@
   </div>
 
   <div class="app" id="app" hidden>
-    <aside class="sidebar" id="sidebar" aria-label="Places to share">
-      <header class="side-head">
-        <div class="brand">
-          <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
-          <span class="brand-name" id="brand-name">Pigeon</span>
-        </div>
-        <button class="icon-btn" id="btn-phone" type="button" title="Open on a phone" aria-label="Open on a phone"></button>
-        <button class="icon-btn" id="btn-settings" type="button" title="Settings" aria-label="Settings"></button>
-      </header>
-      <button class="me" id="btn-me" type="button" title="Change your name"></button>
-      <nav class="nav" id="nav"></nav>
+    <aside class="sidebar" id="sidebar" aria-label="Places">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name" id="brand-name">Pigeon</span>
+      </div>
+      <nav class="nav" id="nav" aria-label="Places to share"></nav>
+      <button class="me" id="btn-me" type="button" aria-haspopup="menu"></button>
     </aside>
+
+    <section class="list-pane" id="list-pane" aria-label="Requests" hidden></section>
 
     <main class="main" id="main">
       <header class="main-head" id="main-head"></header>
       <div class="banner" id="banner" role="status" hidden></div>
+      <div class="tip-slot" id="tip-slot"></div>
       <section class="feed" id="feed" tabindex="-1" aria-label="Shared items">
         <div class="feed-inner" id="feed-inner"></div>
       </section>
@@ -45,22 +46,20 @@
       <footer class="composer" id="composer">
         <div class="composer-inner">
           <div class="staged" id="staged" hidden></div>
-          <textarea id="text" rows="1" aria-label="Text to share" placeholder="Type a note or paste a link. Drop files anywhere."></textarea>
-          <div class="composer-bar">
-            <button class="btn ghost" id="btn-files" type="button"></button>
-            <button class="btn ghost" id="btn-folder" type="button"></button>
-            <span class="spacer"></span>
-            <label class="expiry" title="How long this stays on the server">
-              <span class="expiry-label">Keep for</span>
-              <select id="expiry"></select>
-            </label>
-            <button class="btn primary" id="btn-send" type="button"></button>
+          <div class="composer-row">
+            <button class="round-btn add-btn" id="btn-add" type="button" aria-haspopup="menu"></button>
+            <textarea id="text" rows="1" aria-label="Message"></textarea>
+            <button class="round-btn send-btn" id="btn-send" type="button" aria-label="Send" hidden></button>
           </div>
         </div>
+        <p class="composer-note" id="composer-note"></p>
         <input type="file" id="pick-files" multiple hidden>
         <input type="file" id="pick-folder" webkitdirectory hidden>
+        <input type="file" id="pick-camera" accept="image/*" capture="environment" hidden>
       </footer>
     </main>
+
+    <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
   </div>
 
   <div class="drop-overlay" id="drop-overlay" hidden>

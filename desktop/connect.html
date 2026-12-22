@@ -2,30 +2,39 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Pigeon</title>
     <style>
+      /* Inter, by Rasmus Andersson; SIL Open Font License, see assets/Inter-OFL.txt */
+      @font-face {
+        font-family: 'Inter';
+        font-style: normal;
+        font-weight: 400 700;
+        src: url('assets/inter-latin.woff2') format('woff2');
+      }
       :root {
         color-scheme: light dark;
-        --bg: #f4f5f7;
-        --surface: #ffffff;
-        --line: #e2e6eb;
-        --text: #18202b;
-        --text-2: #586474;
+        --bg: #ffffff;
+        --surface-2: #f3f5f5;
+        --line: #e7eaea;
+        --line-strong: #d6dbdb;
+        --text: #1a1f1e;
+        --text-2: #5b6564;
         --accent: #0f766e;
         --accent-strong: #0b5c56;
         --on-accent: #ffffff;
-        --danger: #c93c3c;
-        --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, 'Noto Sans', sans-serif;
+        --danger: #b42318;
+        --font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, 'Noto Sans', sans-serif;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #0e1116;
-          --surface: #151a21;
-          --line: #262d37;
-          --text: #e7ebf0;
-          --text-2: #a5afbc;
+          --bg: #111414;
+          --surface-2: #1e2323;
+          --line: #252b2b;
+          --line-strong: #343c3c;
+          --text: #e8eceb;
+          --text-2: #a9b3b1;
           --accent: #2cc5b3;
           --accent-strong: #55dccb;
           --on-accent: #04211e;
@@ -43,45 +52,47 @@
         margin: 0;
         display: grid;
         place-items: center;
-        padding: 24px;
-        font: 15px/1.5 var(--font);
+        padding: 32px 24px;
+        font: 14px/1.5 var(--font);
+        font-feature-settings: 'cv11', 'ss01';
         color: var(--text);
         background: var(--bg);
+        -webkit-font-smoothing: antialiased;
       }
       main {
-        width: min(440px, 100%);
-        padding: 28px;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        background: var(--surface);
+        width: min(420px, 100%);
       }
       .brand {
         display: flex;
         align-items: center;
         gap: 10px;
-        font-size: 18px;
+        font-size: 17px;
         font-weight: 650;
+        letter-spacing: -0.02em;
       }
       .brand img {
-        width: 36px;
-        height: 36px;
+        width: 28px;
+        height: 28px;
       }
       h1 {
-        margin: 22px 0 6px;
+        margin: 28px 0 6px;
         font-size: 20px;
         line-height: 1.3;
+        font-weight: 650;
+        letter-spacing: -0.015em;
       }
       p {
         margin: 0 0 12px;
         color: var(--text-2);
       }
       form {
-        margin-top: 18px;
+        margin-top: 24px;
       }
       label {
         display: block;
         margin-bottom: 6px;
-        font-weight: 600;
+        font-size: 13px;
+        font-weight: 550;
       }
       .row {
         display: flex;
@@ -92,26 +103,30 @@
         min-width: 0;
         height: 40px;
         padding: 0 12px;
-        border: 1px solid var(--line);
+        border: 1px solid var(--line-strong);
         border-radius: 10px;
         background: var(--bg);
         color: var(--text);
         font: inherit;
       }
       input:focus {
-        outline: 2px solid var(--accent);
+        outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
         outline-offset: -1px;
+        border-color: transparent;
       }
       button {
         height: 40px;
         padding: 0 16px;
-        border: 1px solid var(--line);
+        border: 1px solid var(--line-strong);
         border-radius: 10px;
-        background: var(--surface);
+        background: var(--bg);
         color: var(--text);
         font: inherit;
-        font-weight: 600;
+        font-weight: 550;
         cursor: pointer;
+      }
+      button:hover {
+        background: var(--surface-2);
       }
       button.primary {
         border-color: var(--accent);
@@ -119,11 +134,16 @@
         color: var(--on-accent);
       }
       button.primary:hover {
+        border-color: var(--accent-strong);
         background: var(--accent-strong);
       }
       button:disabled {
-        opacity: 0.6;
+        opacity: 0.5;
         cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       .hint {
         margin-top: 8px;
@@ -131,20 +151,29 @@
       }
       .problem {
         color: var(--danger);
+        font-weight: 550;
       }
       .retry {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        margin-top: 6px;
-        font-size: 13.5px;
+        margin-top: 16px;
+        padding: 6px 6px 6px 14px;
+        border-radius: 12px;
+        background: var(--surface-2);
+        font-size: 13px;
         color: var(--text-2);
       }
+      .retry button {
+        height: 34px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
       .spinner {
-        width: 18px;
-        height: 18px;
-        border: 2.5px solid var(--line);
+        width: 16px;
+        height: 16px;
+        border: 2px solid var(--line-strong);
         border-top-color: var(--accent);
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
@@ -153,12 +182,17 @@
         display: flex;
         align-items: center;
         gap: 10px;
-        margin-top: 22px;
+        margin-top: 28px;
         color: var(--text-2);
       }
       @keyframes spin {
         to {
           transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation-duration: 2.4s;
         }
       }
       [hidden] {

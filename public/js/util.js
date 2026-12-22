@@ -93,11 +93,11 @@ export function timeAgo(ms) {
   return diff < 60_000 ? 'just now' : `${span(diff)} ago`;
 }
 
-/** "expires in 23 h", or "kept until deleted" when there is no expiry. */
+/** "erased in 23 h", or "kept until deleted" when there is no expiry. */
 export function expiryText(expiresAt) {
   if (expiresAt === null) return 'kept until deleted';
   const left = expiresAt - Date.now();
-  return left <= 0 ? 'expiring now' : `expires in ${span(left)}`;
+  return left <= 0 ? 'being erased' : `erased in ${span(left)}`;
 }
 
 export function initials(name) {
@@ -110,7 +110,7 @@ export function initials(name) {
 /** The round coloured badge with a person's initials. `dot` adds the online marker. */
 export function avatar(person, { large = false, dot = false } = {}) {
   const el = h(`span.avatar${large ? '.large' : ''}`, { 'aria-hidden': 'true' }, initials(person.name));
-  el.style.background = `var(--avatar-${person.color ?? 9})`;
+  el.style.setProperty('--av', `var(--avatar-${person.color ?? 9})`);
   if (dot) el.append(h(`span.dot${person.online ? '.online' : ''}`));
   return el;
 }
@@ -182,7 +182,12 @@ export async function copyText(text) {
 }
 
 export const isCoarse = () => window.matchMedia('(pointer: coarse)').matches;
-export const isNarrow = () => window.matchMedia('(max-width: 760px)').matches;
+export const NARROW = '(max-width: 760px)';
+export const WIDE = '(min-width: 1100px)';
+/** Phones: one column, tabs at the bottom. */
+export const isNarrow = () => window.matchMedia(NARROW).matches;
+/** Room for the request list beside the open request. */
+export const isWide = () => window.matchMedia(WIDE).matches;
 
 export function fileUrl(file, { download = false } = {}) {
   return `/api/files/${file.id}/${encodeURIComponent(file.name)}${download ? '?dl=1' : ''}`;

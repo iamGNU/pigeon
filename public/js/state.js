@@ -7,6 +7,7 @@ export const state = {
   channels: new Map(), // key -> { unread, lastSeq, lastAt }
   feeds: new Map(), // key -> { items: [], hasMore, loaded }
   current: 'office', // "office", "room:<id>", "dm:<device id>", "req:<request id>" or "orders/…"
+  lastShare: 'office', // the board, room or person last open, for the phone's Share tab
   outgoing: [], // uploads in progress
 
   // The order tracker

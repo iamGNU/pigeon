@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { randomName, deviceKind, COLOR_COUNT } from './names.js';
+import { randomName, deviceKind, desktopAppVersion, COLOR_COUNT } from './names.js';
 
 export const newId = (bytes = 9) => crypto.randomBytes(bytes).toString('base64url');
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
@@ -167,6 +167,19 @@ export class Store {
   touch(device) {
     device.lastSeen = Date.now();
     this.scheduleSave(15_000);
+  }
+
+  /**
+   * Remembers whether the device last opened Pigeon in the desktop app or in a
+   * browser, and the app's version, for the admin's list of people.
+   */
+  noteClient(device, userAgent) {
+    const version = desktopAppVersion(userAgent);
+    const app = version ? 'desktop' : 'browser';
+    if (device.app === app && device.appVersion === version) return;
+    device.app = app;
+    device.appVersion = version;
+    this.scheduleSave();
   }
 
   renameDevice(device, name) {

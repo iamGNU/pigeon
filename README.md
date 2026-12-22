@@ -1,5 +1,12 @@
 # Pigeon
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/pigeon-logo-on-dark.png">
+    <img src="design/pigeon-logo.png" alt="Pigeon" width="380">
+  </picture>
+</p>
+
 Share files with everyone on the same office network, and follow purchase
 requests from "we need this" until it arrives. No login.
 
@@ -72,7 +79,8 @@ Leave this window open. Press Ctrl+C to stop Pigeon.
 ### Step 4. Open it on this computer
 
 Open the address from Step 3 in a browser. You get a random name such as
-"Blue Fox". Click the name to type your own.
+"Blue Fox". To type your own, click the name at the bottom left, then
+**Change my name**. On a phone, tap **Me** at the bottom instead.
 
 ### Step 5. Open it on a phone
 
@@ -83,8 +91,8 @@ If the page loads, the setup works. If it does not, go to
 
 ### Step 6. Tell the office
 
-Send everyone the address and ask them to bookmark it. In the page, the QR
-button at the top left shows the address and code again.
+Send everyone the address and ask them to bookmark it. To show the address and
+QR code again, click your name at the bottom left, then **Open on a phone**.
 
 ---
 
@@ -106,22 +114,29 @@ button at the top left shows the address and code again.
 ## How to share
 
 1. Pick where to share, in the list on the left: the Office board, a team room,
-   or a person.
+   or a person. On a phone, tap the name at the top of the page to switch.
 2. Add what you want to share. Any of these works:
    - drag files or a folder onto the page
-   - click **Files** or **Folder**
+   - click **+** next to the message box, then **Files or photos** or
+     **A whole folder** (on a phone, also **Take a photo**)
    - press Ctrl+V to paste a screenshot or copied text
    - type a note or a link
-3. Choose how long to keep it, next to the Send button.
-4. Click **Send**, or press Enter.
+3. Pigeon keeps it for 1 day. To change that, click **+** and choose under
+   **Keep it for**. Pigeon remembers your choice, and the line under the
+   message box says what it is.
+4. Click the arrow button, or press Enter.
+
+To copy, open, download or delete something, point at it and click **⋯** at
+its top right. On a phone, the **⋯** is always there.
 
 The other person sees it at once if the page is open. If not, it is waiting for
 them the next time they open it.
 
 ### Make a team room
 
-1. Click **+** next to "Team rooms".
-2. Type a name.
+1. Click **+** next to "Rooms" (on a phone, tap the name at the top, then
+   **New room**).
+2. Keep the suggested name or type another.
 3. To lock the room, type a PIN of at least 4 characters. Leave it empty for a
    room anyone can open.
 4. Give the PIN to your team. Each person enters it once per device.
@@ -151,23 +166,25 @@ It prints a 6-digit PIN. Give it to Meera in person.
 
 ### Step 2. Sign in as admin
 
-1. Open Pigeon and click the sliders button at the top left (Settings).
+1. Open Pigeon and click your name at the bottom left (on a phone, tap **Me**).
 2. Click **Sign in as approver or admin**.
 3. Choose your name, type your PIN and click **Sign in**.
 
-You only do this once on each device. To change your PIN, open **Orders** and
-click your name at the top.
+You only do this once on each device. To change your PIN, click your name
+again, then **Change my PIN**.
 
 ### Step 3. Add approvers and other admins
 
-1. Open **Orders**, then the **Team** tab.
+1. Open **Orders**, click **⋯** next to **New**, then **Approvers and
+   admins**.
 2. Click **Add person**, type the name, tick their roles and choose a PIN of at
    least 6 characters.
 3. Give them the PIN in person. They sign in as in step 2.
 
 ### Make a request
 
-1. Open **Orders** in the list on the left and click **New request**.
+1. Open **Orders** (on a phone, the **Orders** tab at the bottom) and click
+   **New**.
 2. Choose **Online** and paste the product link, or **Local market** and
    describe what is needed. For a link, Pigeon fills in the product name and
    picture from the shop's page when it can. Change the name if it is wrong,
@@ -176,7 +193,7 @@ click your name at the top.
 4. Choose your approver and click **Send for approval**.
 
 You can add photos or a quote with **Add files**. Later, open the request to
-comment or add more files. Everyone working on the request sees them, and
+comment or add more files with **+**. Everyone working on the request sees them, and
 they are never deleted.
 
 ### What happens next
@@ -191,19 +208,24 @@ they are never deleted.
 | Arrived | Requester | **I received it**. An admin can also mark it as handed over. |
 | Problem | Admin | If the requester reports a problem: **Order again**, or cancel. |
 
+The next step is the big button at the top of the request. Everything else,
+such as **Reject**, its history or a link to it, is under **⋯** beside it.
+
 Admins can also put a request on hold, cancel it with a reason, or correct the
-order details. The person who needs to act gets an alert, and the Orders entry
-on the left shows how many requests wait for you.
+order details. The person who needs to act gets an alert, and Orders shows how
+many requests wait for you.
+
+On a wide screen, the list of requests stays on the left while one is open.
 
 ### Use more than one device
 
 Your requests belong to the device you made them on. To see them on your phone
 too:
 
-1. On the device you already use, open **Orders** and click **Link another
-   device**.
-2. Scan the code with your phone's camera, or open Pigeon on the phone and go to
-   Settings, **Link to my other device (enter a code)**.
+1. On the device you already use, click your name, then **My devices**, then
+   **Link another device**.
+2. Scan the code with your phone's camera. Or open Pigeon on the phone, tap
+   **Me**, **My devices**, then **Enter a code**.
 
 Both devices then show the same requests and the same name.
 
@@ -211,7 +233,7 @@ Both devices then show the same requests and the same name.
 
 Every request, step, comment, sign-in and change to the team is written to a
 log that cannot be changed from the page. Admins read and search it in
-**Orders**, **Log**. To check nobody edited the log file by hand, run:
+**Orders**, **⋯**, **Log**. To check nobody edited the log file by hand, run:
 
 ```sh
 npm run admin -- verify-log
@@ -219,7 +241,7 @@ npm run admin -- verify-log
 
 ### Spending and spreadsheets
 
-Admins open **Orders**, **Spending**:
+Admins open **Orders**, **⋯**, **Spending**:
 
 1. Choose a period at the top: this month, last month, the financial year
    (from April), or your own dates.
@@ -228,8 +250,8 @@ Admins open **Orders**, **Spending**:
 3. The charts show spending by month, by department and by shop or website.
    Point at a bar for the exact amount, or click **Show table**.
 4. At the bottom, download a spreadsheet (CSV, opens in Excel): the purchases
-   in the period, every approved request, or the whole change log. The log tab
-   has the same download.
+   in the period, every approved request, or the whole change log. The log
+   page and the **⋯** menu in Orders have the same download.
 
 Only purchases count, and cancelled requests do not. Set the currency symbol
 with `currency` in [the settings](#change-the-settings).
@@ -247,8 +269,8 @@ A browser is enough for Pigeon. The desktop app adds:
 
 ### Install it
 
-1. Open Pigeon in your browser. Click the sliders button at the top left
-   (Settings), then **Get the desktop app**.
+1. Open Pigeon in your browser. Click your name at the bottom left, then
+   **Get the desktop app**.
 2. Click the download for your computer.
 3. Install it:
 
@@ -265,9 +287,10 @@ A browser is enough for Pigeon. The desktop app adds:
 Windows and macOS warn because the app is free and not signed with a paid
 certificate. The warning comes once.
 
-The app counts as a new device. To be the same person as in your browser, open
-**My devices** in Settings in the browser, then **Link to my other device** in
-the app's Settings, and type the code.
+The app counts as a new device. To be the same person as in your browser,
+click your name in the browser, then **My devices**, **Link another device**.
+In the app, click your name, then **My devices**, **Enter a code**, and type
+the code.
 
 ### Use it
 
@@ -292,7 +315,7 @@ Run it again when there is a new version. It keeps only the newest one.
 ### Phones
 
 On a phone, Pigeon can go on the home screen with its own icon. Pigeon shows a
-tip once; it is also in Settings.
+tip once; it is also under **Me**, **Add to the home screen**.
 
 - **iPhone**: in Safari, tap the Share button, then **Add to Home Screen**.
 - **Android**: in Chrome, tap ⋮, then **Add to Home screen**.
@@ -316,7 +339,7 @@ The icon opens Pigeon in the phone's browser, so you stay the same person.
 | The desktop app says "Can't reach Pigeon" | Check that the Pigeon computer is on and that you are on the office network. It tries again every 10 seconds. If Pigeon moved, type its new address. |
 | The desktop app on Linux does not start | On Ubuntu 24 and later, the `.AppImage` needs `--no-sandbox`. Install the `.deb` instead. |
 | A product link does not fill in the name | Some shops do not let other computers read their pages, or the Pigeon computer has no internet. Type the name yourself. |
-| An approver or admin forgot their PIN | An admin sets a new one in **Orders**, **Team**, **New PIN**. Or on the server: `npm run admin -- reset-pin <id>` (find the id with `staff`). |
+| An approver or admin forgot their PIN | An admin sets a new one in **Orders**, **⋯**, **Approvers and admins**, **New PIN**. Or on the server: `npm run admin -- reset-pin <id>` (find the id with `staff`). |
 | Someone lost their phone, or cleared cookies, and their requests are gone | An admin opens each request and clicks **Move to another person**. To move all of them at once, on the server: `npm run admin -- move-requests <old id> <new id>` (find the ids with `people`). |
 | "Nobody can approve requests yet" | Add an approver: see [Purchase requests](#purchase-requests). |
 
@@ -330,8 +353,8 @@ away for 60 days is forgotten, together with its private conversations. Devices
 that made purchase requests, and approvers and admins, are kept.
 
 **Alerts.** When something arrives, the page shows a pop-up, counts unread items
-in the tab title, and can play a sound. Change the sound in Settings (the
-sliders button at the top left). Browsers only show real notifications for an
+in the tab title, and can play a sound. Change the sound in Settings (click
+your name at the bottom left, then **Settings**). Browsers only show real notifications for an
 `https://` address, which a plain office address is not. The
 [desktop app](#desktop-app) shows them anyway. If you put Pigeon behind an
 HTTPS reverse proxy, Settings shows a button to turn them on in the browser.
@@ -406,7 +429,7 @@ while Pigeon is running:
 | `npm run admin -- purge 30` | Delete everything older than 30 days. |
 | `npm run admin -- rooms` | List team rooms. |
 | `npm run admin -- delete-room <id>` | Delete a room and everything in it. |
-| `npm run admin -- people` | List everyone the server remembers. |
+| `npm run admin -- people` | List everyone the server remembers, and whether they open Pigeon in the desktop app (with its version) or a browser. Someone not seen since this was added shows "not known yet" until they open Pigeon again. |
 | `npm run admin -- delete-person <id>` | Forget a person and their private conversations. Use it for duplicate entries. |
 | `npm run admin -- staff` | List approvers and admins. |
 | `npm run admin -- add-staff "<name>" <roles>` | Add an approver or admin. Roles: `admin`, `approver`, or `admin,approver`. Prints their PIN. |
@@ -532,6 +555,10 @@ Where things are:
 | `test/` | Server tests. |
 
 The page has no build step. Edit a file in `public/` and reload the browser.
+
+The page uses the Inter font, kept in `public/fonts/` so it works without
+internet. Inter is free under the SIL Open Font License
+(`public/fonts/Inter-OFL.txt`).
 
 ### The desktop app
 

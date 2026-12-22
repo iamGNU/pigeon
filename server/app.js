@@ -372,6 +372,7 @@ export function createApp(overrides = {}) {
     if (!device) ({ device, token } = store.createDevice(req.headers['user-agent']));
     res.cookie(COOKIE, token, cookieOptions);
     store.touch(device);
+    store.noteClient(device, req.headers['user-agent']);
 
     const port = server.address()?.port ?? config.port;
     res.json({
@@ -872,6 +873,8 @@ export function createApp(overrides = {}) {
         id: device.id,
         name: device.name,
         kind: device.kind,
+        app: device.app ?? null, // 'desktop' or 'browser'; null until it opens Pigeon again after an update
+        appVersion: device.appVersion ?? null,
         online: hub.isOnline(device.id),
         createdAt: device.createdAt,
         lastSeen: device.lastSeen,

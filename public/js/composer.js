@@ -5,14 +5,18 @@ import { api } from './api.js';
 import { toast, toastError } from './toast.js';
 import { dialogOpen } from './dialogs.js';
 import { startShare } from './uploads.js';
+import { openMenu, choiceRow } from './menu.js';
 
 const textEl = $('text');
 const stagedEl = $('staged');
 const sendBtn = $('btn-send');
-const expiryEl = $('expiry');
+const addBtn = $('btn-add');
+const noteEl = $('composer-note');
 const overlay = $('drop-overlay');
 
-const EXPIRY_LABELS = { '1h': '1 hour', '1d': '1 day', '7d': '7 days', forever: 'Until deleted' };
+const EXPIRY_LABELS = { '1h': '1 hour', '1d': '1 day', '7d': '7 days', '30d': '30 days', forever: 'Until deleted' };
+let expiry = '1d'; // how long what is shared now stays on the server
+let folderOk = false;
 const JUNK = /^(\.DS_Store|Thumbs\.db|desktop\.ini)$/i;
 const THUMB_MAX_BYTES = 15 * 1024 * 1024;
 
@@ -33,21 +37,61 @@ function destination() {
   return 'on the Office board';
 }
 
+/** The line under the message box: how long things stay. */
+function updateNote() {
+  const info = channelInfo(state.current);
+  if (info?.type === 'request') {
+    noteEl.textContent = 'Comments and files stay with the request.';
+  } else if (expiry === 'forever') {
+    noteEl.textContent = 'Kept until someone deletes it.';
+  } else {
+    noteEl.textContent = `Kept for ${EXPIRY_LABELS[expiry] ?? expiry}, then erased. Change this with +.`;
+  }
+}
+
+/** The send button shows only when there is something to send. */
+function updateSend() {
+  sendBtn.hidden = !textEl.value.trim() && staged.length === 0;
+}
+
 /** Call when the open channel changes. */
 export function updateComposer() {
   const info = channelInfo(state.current);
-  // Comments on a request are kept with it for good.
-  expiryEl.closest('.expiry').hidden = info?.type === 'request';
+  const request = info?.type === 'request';
+  addBtn.setAttribute('aria-label', request ? 'Add a photo, a quote or the bill' : 'Add files or a folder, or choose how long to keep it');
+  addBtn.title = request ? 'Add files' : 'Add files, or how long to keep it';
+  updateNote();
   if (isNarrow()) {
-    textEl.placeholder = info?.type === 'request' ? 'Add a comment' : 'Type a note or paste a link';
+    textEl.placeholder = request ? 'Comment' : info?.type === 'dm' ? `Message ${info.title}` : 'Write a note';
     return;
   }
-  textEl.placeholder =
-    info?.type === 'request'
-      ? 'Add a comment, or drop a photo, a quote or the bill here.'
-      : info?.type === 'dm'
-      ? `Send ${info.title} a note or a link. Drop files anywhere.`
-      : `Share a note or a link ${destination()}. Drop files anywhere.`;
+  textEl.placeholder = request
+    ? 'Comment, or drop a photo, a quote or the bill'
+    : info?.type === 'dm'
+      ? `Message ${info.title}, or drop files here`
+      : `Write a note ${destination()}, or drop files here`;
+}
+
+function openAddMenu() {
+  const request = channelInfo(state.current)?.type === 'request';
+  const options = state.app.expiryOptions.map((key) => [key, EXPIRY_LABELS[key] ?? key]);
+  openMenu(
+    addBtn,
+    [
+      { label: request ? 'Photos or files' : 'Files or photos', icon: 'paperclip', onSelect: () => $('pick-files').click() },
+      isCoarse() && { label: 'Take a photo', icon: 'camera', onSelect: () => $('pick-camera').click() },
+      folderOk && !request && { label: 'A whole folder', icon: 'folder', onSelect: () => $('pick-folder').click() },
+      !request && { group: 'Keep it for' },
+      !request && {
+        node: choiceRow(options, expiry, (key) => {
+          expiry = key;
+          prefs.set('expiry', key);
+          updateNote();
+        }, 'Keep it for'),
+      },
+    ],
+    { label: 'Add', align: 'start' },
+  );
 }
 
 function autosize() {
@@ -61,7 +105,10 @@ function renderStaged() {
   for (const url of thumbUrls) URL.revokeObjectURL(url);
   thumbUrls = [];
   stagedEl.hidden = staged.length === 0;
-  if (staged.length === 0) return stagedEl.replaceChildren();
+  if (staged.length === 0) {
+    updateSend();
+    return stagedEl.replaceChildren();
+  }
 
   // Files that came in a folder are shown as one chip for the folder.
   const folders = new Map();
@@ -82,11 +129,12 @@ function renderStaged() {
   }
 
   const total = staged.reduce((sum, entry) => sum + entry.file.size, 0);
+  updateSend();
   stagedEl.replaceChildren(
     ...chips.map((chip) => (typeof chip === 'function' ? chip() : chip)),
     staged.length > 1
-      ? h('div.staged-total', `${plural(staged.length, 'file')} · ${formatBytes(total)} · press Send to share ${destination()}`)
-      : h('div.staged-total', `Press Send to share ${destination()}`),
+      ? h('div.staged-total', `${plural(staged.length, 'file')} · ${formatBytes(total)} · ready to send ${destination()}`)
+      : h('div.staged-total', `Ready to send ${destination()}`),
   );
 }
 
@@ -175,7 +223,7 @@ async function send() {
   if (!canShareHere()) return;
   const channel = state.current;
   const text = textEl.value.trim();
-  const expiresIn = expiryEl.value;
+  const expiresIn = expiry;
 
   if (staged.length) {
     startShare({ channel, entries: staged, text, expiresIn });
@@ -183,6 +231,7 @@ async function send() {
     textEl.value = '';
     renderStaged();
     autosize();
+    updateSend();
     return;
   }
   if (!text) return textEl.focus();
@@ -192,6 +241,7 @@ async function send() {
     const { item } = await api('POST', '/api/items', { channel, text, expiresIn });
     textEl.value = '';
     autosize();
+    updateSend();
     emit('item', item);
   } catch (err) {
     toastError(err);
@@ -275,7 +325,6 @@ function initDrop() {
       return;
     }
     stageFiles(entries);
-    emit('show-feed');
   });
 }
 
@@ -309,36 +358,34 @@ function initPaste() {
     textEl.focus();
     textEl.setRangeText(text, textEl.selectionStart, textEl.selectionEnd, 'end');
     autosize();
+    updateSend();
   });
 }
 
 // -------------------------------------------------------------------- init
 
 export function initComposer() {
-  $('btn-files').append(icon('paperclip'), h('span', 'Files'));
-  $('btn-folder').append(icon('folder'), h('span', 'Folder'));
-  sendBtn.append(icon('send'), h('span', 'Send'));
+  addBtn.append(icon('plus'));
+  sendBtn.append(icon('arrow-up'));
   $('drop-icon').append(icon('upload'));
+  addBtn.addEventListener('click', openAddMenu);
 
-  for (const key of state.app.expiryOptions) {
-    expiryEl.append(h('option', { value: key }, EXPIRY_LABELS[key] ?? key));
-  }
   const saved = prefs.get('expiry', '1d');
-  expiryEl.value = state.app.expiryOptions.includes(saved) ? saved : '1d';
-  expiryEl.addEventListener('change', () => prefs.set('expiry', expiryEl.value));
+  const options = state.app.expiryOptions;
+  expiry = options.includes(saved) ? saved : options.includes('1d') ? '1d' : options[0];
 
   const pickFiles = $('pick-files');
   const pickFolder = $('pick-folder');
-  $('btn-files').addEventListener('click', () => pickFiles.click());
-  pickFiles.addEventListener('change', () => {
-    stageFiles([...pickFiles.files].map((file) => ({ file, path: file.name })));
-    pickFiles.value = '';
-  });
+  const pickCamera = $('pick-camera');
+  for (const picker of [pickFiles, pickCamera]) {
+    picker.addEventListener('change', () => {
+      stageFiles([...picker.files].map((file) => ({ file, path: file.name })));
+      picker.value = '';
+    });
+  }
 
   // Phones cannot pick a whole folder.
-  const folderOk = 'webkitdirectory' in HTMLInputElement.prototype && !isCoarse();
-  $('btn-folder').hidden = !folderOk;
-  $('btn-folder').addEventListener('click', () => pickFolder.click());
+  folderOk = 'webkitdirectory' in HTMLInputElement.prototype && !isCoarse();
   pickFolder.addEventListener('change', () => {
     const entries = [...pickFolder.files]
       .filter((file) => !JUNK.test(file.name))
@@ -352,7 +399,10 @@ export function initComposer() {
   });
 
   sendBtn.addEventListener('click', send);
-  textEl.addEventListener('input', autosize);
+  textEl.addEventListener('input', () => {
+    autosize();
+    updateSend();
+  });
   textEl.addEventListener('keydown', (event) => {
     // Enter sends on computers; on phones it makes a new line and the button sends.
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !isCoarse()) {

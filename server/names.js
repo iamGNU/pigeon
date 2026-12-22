@@ -43,3 +43,13 @@ export function deviceKind(userAgent = '') {
   if (/Linux|X11/.test(ua)) return 'Linux';
   return 'Device';
 }
+
+/**
+ * The version of the Pigeon desktop app, from its User-Agent header, or null for a
+ * browser. Electron puts the app's name and version in it, like "Pigeon/1.0.2 ... Electron/45.8.2".
+ */
+export function desktopAppVersion(userAgent = '') {
+  const ua = String(userAgent);
+  if (!/\bElectron\/\d/.test(ua)) return null;
+  return ua.match(/\bPigeon\/(\d+(?:\.\d+){0,3})\b/i)?.[1] ?? null;
+}

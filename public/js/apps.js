@@ -157,11 +157,12 @@ export function homeScreenDialog() {
   openDialog({ title: 'Add Pigeon to your home screen', body: [h('p', 'So Pigeon opens like an app, with one tap.'), homeScreenSteps()] });
 }
 
-const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/** Opened from the home screen, as an app of its own. */
+export const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 /** A one-time tip on phones, until it is added or dismissed. */
 export function homeScreenTip(onDone) {
-  if (!isPhone() || standalone() || prefs.get('homeTipDone', false)) return null;
+  if (!isPhone() || isStandalone() || prefs.get('homeTipDone', false)) return null;
   const done = () => {
     prefs.set('homeTipDone', true);
     onDone();
